@@ -46,7 +46,8 @@ export function UploadDocumentModal({ isOpen, onClose }) {
 
     try {
       const ext = docName.split('.').pop().toUpperCase();
-      const type = ['PDF', 'DOCX', 'TXT', 'MD'].includes(ext) ? ext : 'PDF';
+      const supportedTypes = ['PDF', 'DOCX', 'TXT', 'MD', 'CSV', 'XLSX', 'PPTX', 'PNG', 'JPG', 'JPEG'];
+      const type = supportedTypes.includes(ext) ? ext : 'PDF';
 
       setUploadProgress(50);
       const success = await addDocument({
@@ -143,14 +144,14 @@ export function UploadDocumentModal({ isOpen, onClose }) {
                   browse files
                   <input
                     type="file"
-                    accept=".pdf,.docx,.txt,.md"
+                    accept=".pdf,.docx,.txt,.md,.csv,.xlsx,.pptx,.png,.jpg,.jpeg"
                     onChange={handleFileSelect}
                     className="hidden"
                   />
                 </label>
               </p>
               <p className="text-[11px] text-slate-400 mt-1">
-                Supported formats: PDF, DOCX, TXT, MD (Max 50MB)
+                Supported formats: PDF, DOCX, TXT, MD, CSV, XLSX, PPTX, PNG, JPG, JPEG (Max 20MB)
               </p>
             </div>
           )}

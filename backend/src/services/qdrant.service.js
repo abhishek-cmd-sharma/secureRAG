@@ -265,6 +265,10 @@ export async function upsertChunks(chunks) {
         chunkIndex: c.chunkIndex,
         chunkId: c.chunkId || `chunk_${c.chunkIndex}`,
         page: c.page || 1,
+        slide: c.slide || null,
+        sheet: c.sheet || null,
+        section: c.section || null,
+        chunkType: c.chunkType || 'text',
         text: c.text,
         accessLevel: c.accessLevel || 'Internal',
         allowedRoles: c.allowedRoles || ['admin', 'manager', 'employee']

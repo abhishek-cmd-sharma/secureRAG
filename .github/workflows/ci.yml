@@ -11,9 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ----------------------------------------------------------------------------
-  # 1. Frontend Build & Quality Checks
-  # ----------------------------------------------------------------------------
+
   frontend-ci:
     name: Frontend Lint & Production Build
     runs-on: ubuntu-latest
@@ -46,9 +44,6 @@ jobs:
           path: dist/
           retention-days: 7
 
-  # ----------------------------------------------------------------------------
-  # 2. Backend Automated Test Suite & RAG Eval
-  # ----------------------------------------------------------------------------
   backend-ci:
     name: Backend Test Suite & RAG Evaluation
     runs-on: ubuntu-latest

@@ -31,6 +31,53 @@ const citationSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const webSourceSchema = new mongoose.Schema(
+  {
+    title: { type: String, required: true },
+    url: { type: String, required: true },
+    domain: { type: String, default: '' },
+    snippet: { type: String, default: '' },
+    publishedDate: { type: String, default: null },
+    sourceType: { type: String, enum: ['official', 'web'], default: 'web' }
+  },
+  { _id: false }
+);
+
+const taskStepSchema = new mongoose.Schema(
+  {
+    stepId: { type: String, required: true },
+    description: { type: String, required: true },
+    tool: { type: String, default: '' },
+    args: { type: mongoose.Schema.Types.Mixed, default: {} },
+    dependencies: [{ type: String }],
+    status: {
+      type: String,
+      enum: ['pending', 'running', 'completed', 'failed', 'skipped'],
+      default: 'pending'
+    },
+    resultSummary: { type: String, default: '' },
+    error: { type: String, default: '' },
+    attempts: { type: Number, default: 0 }
+  },
+  { _id: false }
+);
+
+const taskPlanSchema = new mongoose.Schema(
+  {
+    taskId: { type: String, required: true },
+    goal: { type: String, default: '' },
+    status: {
+      type: String,
+      enum: ['queued', 'pending', 'running', 'completed', 'partial', 'failed', 'cancelled'],
+      default: 'pending'
+    },
+    progressMessage: { type: String, default: '' },
+    stopReason: { type: String, default: '' },
+    steps: [taskStepSchema]
+  },
+  { _id: false }
+);
+
 const messageSchema = new mongoose.Schema(
   {
     sender: {
@@ -41,9 +88,29 @@ const messageSchema = new mongoose.Schema(
     text: {
       type: String,
       required: true,
-      maxlength: 10000
+      maxlength: 25000
     },
     citations: [citationSchema],
+    webSources: [webSourceSchema],
+    toolSteps: [
+      {
+        tool: String,
+        label: String,
+        status: String
+      }
+    ],
+    taskPlan: {
+      type: taskPlanSchema,
+      default: null
+    },
+    model: {
+      type: String,
+      default: ''
+    },
+    contextUsed: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
     isDenied: {
       type: Boolean,
       default: false
@@ -78,6 +145,16 @@ const conversationSchema = new mongoose.Schema(
       default: 'New Inquiry',
       trim: true,
       maxlength: 150
+    },
+    attachedDocumentIds: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Document'
+      }
+    ],
+    summary: {
+      type: String,
+      default: ''
     },
     messages: [messageSchema]
   },

@@ -58,6 +58,11 @@ class ApiClient {
         const error = new Error(data.message || `Request failed with status ${response.status}`);
         error.status = response.status;
         error.data = data;
+        const retryHeader = response.headers.get('retry-after');
+        const retrySeconds = data.retryAfterSeconds || (retryHeader ? parseInt(retryHeader, 10) : null);
+        if (retrySeconds && Number.isFinite(retrySeconds)) {
+          error.retryAfterSeconds = retrySeconds;
+        }
         throw error;
       }
 
@@ -144,7 +149,78 @@ class ApiClient {
     return this.request(`/documents/${id}/status`);
   }
 
-  // RAG Chat & Document Intelligence endpoints
+  // Unified Agent endpoint (general QA + autonomous document tools)
+  async askAgent(message, documentScope = 'all', conversationId = null) {
+    const payload = { message, conversationId };
+    if (Array.isArray(documentScope)) {
+      payload.documentIds = documentScope;
+    } else if (documentScope && documentScope !== 'all') {
+      payload.documentId = documentScope;
+    }
+    return this.request('/agent/chat', {
+      method: 'POST',
+      body: payload
+    });
+  }
+
+  async getAgentTaskStatus(taskId, conversationId = null) {
+    const q = conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : '';
+    return this.request(`/agent/tasks/${encodeURIComponent(taskId)}${q}`);
+  }
+
+  async cancelAgentTask(taskId, conversationId = null) {
+    return this.request(`/agent/tasks/${encodeURIComponent(taskId)}/cancel`, {
+      method: 'POST',
+      body: conversationId ? { conversationId } : {}
+    });
+  }
+
+  async retryAgentTask(taskId, conversationId) {
+    return this.request(`/agent/tasks/${encodeURIComponent(taskId)}/retry`, {
+      method: 'POST',
+      body: { conversationId }
+    });
+  }
+
+  // User-controlled AI Memory endpoints
+  async getMemories() {
+    return this.request('/agent/memories');
+  }
+
+  async updateMemorySettings(memoryEnabled) {
+    return this.request('/agent/memories/settings', {
+      method: 'PATCH',
+      body: { memoryEnabled }
+    });
+  }
+
+  async createMemory(data) {
+    return this.request('/agent/memories', {
+      method: 'POST',
+      body: data
+    });
+  }
+
+  async updateMemory(id, data) {
+    return this.request(`/agent/memories/${id}`, {
+      method: 'PATCH',
+      body: data
+    });
+  }
+
+  async deleteMemory(id) {
+    return this.request(`/agent/memories/${id}`, {
+      method: 'DELETE'
+    });
+  }
+
+  async clearAllMemories() {
+    return this.request('/agent/memories', {
+      method: 'DELETE'
+    });
+  }
+
+  // Legacy RAG Chat & Document Intelligence endpoints
   async askQuestion(question, documentScope = 'all', conversationId = null) {
     const payload = { question, conversationId };
     if (Array.isArray(documentScope)) {

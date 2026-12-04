@@ -23,7 +23,7 @@ const documentSchema = new mongoose.Schema(
     },
     fileType: {
       type: String,
-      enum: ['PDF', 'DOCX', 'TXT', 'MD', 'CSV'],
+      enum: ['PDF', 'DOCX', 'TXT', 'MD', 'CSV', 'XLSX', 'PPTX', 'PNG', 'JPG', 'JPEG'],
       default: 'PDF',
       uppercase: true
     },
@@ -72,6 +72,44 @@ const documentSchema = new mongoose.Schema(
     },
     processingError: {
       type: String,
+      default: null
+    },
+    extractionStatus: {
+      type: String,
+      enum: ['pending', 'completed', 'failed'],
+      default: 'pending'
+    },
+    indexingStatus: {
+      type: String,
+      enum: ['pending', 'indexed', 'failed'],
+      default: 'pending'
+    },
+    extractedTextLength: {
+      type: Number,
+      default: 0
+    },
+    unitCount: {
+      type: Number,
+      default: 1
+    },
+    unitLabel: {
+      type: String,
+      default: 'pages'
+    },
+    headings: {
+      type: [String],
+      default: []
+    },
+    tableCount: {
+      type: Number,
+      default: 0
+    },
+    topics: {
+      type: [String],
+      default: []
+    },
+    structuredProfile: {
+      type: mongoose.Schema.Types.Mixed,
       default: null
     },
     summary: {

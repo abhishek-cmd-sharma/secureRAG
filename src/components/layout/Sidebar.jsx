@@ -89,11 +89,15 @@ export function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) 
       {/* Sidebar element */}
       <aside
         className={`fixed top-0 bottom-0 left-0 z-40 flex flex-col bg-white border-r border-slate-200 transition-all duration-300 ease-in-out lg:static ${
-          collapsed ? 'w-20' : 'w-64'
-        } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+          collapsed ? 'w-20' : 'w-72 sm:w-64'
+        } ${mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}`}
+        style={{
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)'
+        }}
       >
         {/* Brand Header */}
-        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-100">
+        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-100 shrink-0">
           <div className="flex items-center gap-3 overflow-hidden">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-indigo-200 shrink-0">
               <Shield className="w-5 h-5 text-white" />
@@ -114,6 +118,15 @@ export function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) 
               </div>
             )}
           </div>
+
+          {/* Mobile Close Button */}
+          <button
+            onClick={() => setMobileOpen(false)}
+            className="lg:hidden p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors"
+            aria-label="Close menu"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
 
           {/* Desktop Collapse Toggle */}
           <button

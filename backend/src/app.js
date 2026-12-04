@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
+import jwt from 'jsonwebtoken';
 
 import authRoutes from './routes/auth.routes.js';
 import userRoutes from './routes/user.routes.js';
@@ -11,6 +12,7 @@ import documentRoutes from './routes/document.routes.js';
 import auditRoutes from './routes/audit.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import chatRoutes from './routes/chat.routes.js';
+import agentRoutes from './routes/agent.routes.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import { getDatabaseStatus } from './config/db.js';
 import { getEmbeddingStatus } from './services/embedding.service.js';
@@ -57,23 +59,71 @@ export function createApp() {
     next();
   });
 
+  // Derive a per-user/org rate-limit key from verified JWT when available, falling back to IP
+  const getUserAwareRateLimitKey = (req) => {
+    try {
+      const token = req.cookies?.token ||
+        (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.split(' ')[1] : null);
+      if (token) {
+        const secret = process.env.JWT_SECRET || 'securerag_jwt_super_secret_enterprise_token_key_2026_xyz!@#';
+        const decoded = jwt.verify(token, secret);
+        if (decoded?.id) {
+          return `user:${decoded.organizationId || 'org'}:${decoded.id}`;
+        }
+      }
+    } catch {
+      // Invalid/expired token falls back to IP
+    }
+    return `ip:${req.ip}`;
+  };
+
+  const createRateLimitHandler = (prefixMessage) => (req, res, _next, options) => {
+    const resetMs = req.rateLimit?.resetTime ? (new Date(req.rateLimit.resetTime).getTime() - Date.now()) : options.windowMs;
+    const retryAfterSeconds = Math.max(1, Math.ceil(resetMs / 1000));
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    res.status(429).json({
+      success: false,
+      code: 'RATE_LIMIT_EXCEEDED',
+      retryAfterSeconds,
+      message: `${prefixMessage} Please wait ${retryAfterSeconds} second${retryAfterSeconds === 1 ? '' : 's'} before trying again.`
+    });
+  };
+
   // Targeted rate limiters
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 20, // max 20 login/register attempts per 15 min
-    message: { success: false, message: 'Too many authentication attempts. Please try again after 15 minutes.' }
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: createRateLimitHandler('Too many authentication attempts.')
   });
 
-  const chatLimiter = rateLimit({
+  const agentChatMax = parseInt(process.env.AGENT_RATE_LIMIT_MAX || '60', 10);
+  const agentChatLimiter = rateLimit({
     windowMs: 60 * 1000,
-    max: 30, // max 30 queries per minute per IP
-    message: { success: false, message: 'Chat query rate limit exceeded. Please wait a minute.' }
+    max: agentChatMax, // max 60 agent queries per minute per authenticated user
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: getUserAwareRateLimitKey,
+    handler: createRateLimitHandler("You're sending messages too quickly.")
+  });
+
+  const legacyChatLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: agentChatMax, // max 60 legacy AI queries per minute per authenticated user
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: getUserAwareRateLimitKey,
+    handler: createRateLimitHandler("You're sending messages too quickly.")
   });
 
   const uploadLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 50, // max 50 uploads per 15 min
-    message: { success: false, message: 'Upload rate limit exceeded. Please try again later.' }
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: getUserAwareRateLimitKey,
+    handler: createRateLimitHandler('Upload rate limit exceeded.')
   });
 
   // General API limit
@@ -90,7 +140,12 @@ export function createApp() {
   app.use('/api', limiter);
   app.use('/api/auth/login', authLimiter);
   app.use('/api/auth/register', authLimiter);
-  app.use('/api/chat', chatLimiter);
+  // Apply AI query rate limiters strictly to AI inference endpoints (not conversation history GETs)
+  app.use('/api/agent/chat', agentChatLimiter);
+  app.use('/api/chat/ask', legacyChatLimiter);
+  app.use('/api/chat/summarize', legacyChatLimiter);
+  app.use('/api/chat/compare', legacyChatLimiter);
+  app.use('/api/chat/extract', legacyChatLimiter);
   app.use('/api/documents/upload', uploadLimiter);
 
   // Body and cookie parsing
@@ -138,6 +193,7 @@ export function createApp() {
   app.use('/api/audit-logs', auditRoutes);
   app.use('/api/dashboard', dashboardRoutes);
   app.use('/api/chat', chatRoutes);
+  app.use('/api/agent', agentRoutes);
 
   // 404 & Centralized Error Handlers
   app.use(notFoundHandler);

@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import { Document } from '../models/Document.js';
-import { extractTextFromPdf, extractTextFromFile } from '../services/pdf.service.js';
+import { extractTextFromFile } from '../services/pdf.service.js';
+import { validateUploadedFileSignature } from '../middleware/upload.middleware.js';
 import { chunkDocument } from '../services/chunking.service.js';
 import { generateEmbedding } from '../services/embedding.service.js';
 import { upsertChunks, deleteDocumentVectors } from '../services/qdrant.service.js';
@@ -201,9 +202,21 @@ export async function uploadDocument(req, res, next) {
     }
 
     const { title, name, accessLevel = 'Internal', summary } = req.body;
-    const originalFileName = req.file.originalname;
+    const originalFileName = path.basename(req.file.originalname || 'document');
     const ext = path.extname(originalFileName).toLowerCase();
-    const detectedType = ext === '.docx' ? 'DOCX' : ext === '.txt' ? 'TXT' : ext === '.md' ? 'MD' : 'PDF';
+    const TYPE_MAP = {
+      '.pdf': 'PDF',
+      '.docx': 'DOCX',
+      '.txt': 'TXT',
+      '.md': 'MD',
+      '.csv': 'CSV',
+      '.xlsx': 'XLSX',
+      '.pptx': 'PPTX',
+      '.png': 'PNG',
+      '.jpg': 'JPG',
+      '.jpeg': 'JPEG'
+    };
+    const detectedType = TYPE_MAP[ext] || 'PDF';
     const documentTitle = (title || name || originalFileName.replace(/\.[a-zA-Z0-9]+$/i, '')).trim();
 
     const normalizedAccess = accessLevel.charAt(0).toUpperCase() + accessLevel.slice(1).toLowerCase();
@@ -257,14 +270,22 @@ export async function uploadDocument(req, res, next) {
       excerpt: ''
     });
 
-    // 2. Extract text from file (PDF, DOCX, TXT, MD)
+    // 2. Validate magic bytes / file signature & extract content
     let extraction;
     try {
+      validateUploadedFileSignature(req.file.path, originalFileName);
       extraction = await extractTextFromFile(req.file.path, originalFileName);
     } catch (parseErr) {
       doc.status = 'failed';
+      doc.extractionStatus = 'failed';
+      doc.indexingStatus = 'failed';
       doc.processingError = parseErr.message;
       await doc.save();
+
+      // Clean up invalid/corrupted file from disk
+      if (fs.existsSync(req.file.path)) {
+        try { fs.unlinkSync(req.file.path); } catch {}
+      }
 
       await createAuditLog({
         req,
@@ -273,13 +294,25 @@ export async function uploadDocument(req, res, next) {
         resourceId: String(doc._id),
         resourceName: doc.title,
         result: 'denied',
-        details: `Document text extraction failed: ${parseErr.message}`
+        details: `Document validation/extraction failed: ${parseErr.message}`
       });
 
       return res.status(422).json({
         success: false,
         message: `Processing Error: ${parseErr.message}`,
         documentId: doc._id
+      });
+    }
+
+    if (extraction.injectionWarnings?.length > 0) {
+      await createAuditLog({
+        req,
+        action: 'DOCUMENT_INJECTION_SIGNAL',
+        resourceType: 'DOCUMENT',
+        resourceId: String(doc._id),
+        resourceName: doc.title,
+        result: 'allowed',
+        details: `Untrusted content scan flagged ${extraction.injectionWarnings.length} instruction-like pattern(s); content sandboxed.`
       });
     }
 
@@ -322,13 +355,21 @@ export async function uploadDocument(req, res, next) {
 
       console.log(`[Document Ingestion] Successfully processed "${doc.title}" (${extraction.numPages} pages, ${chunks.length} chunks, accessLevel: ${doc.accessLevel})`);
 
-      // 5. Update Document as Indexed
+      // 5. Update Document as Indexed with rich universal metadata
       doc.status = 'indexed';
+      doc.extractionStatus = 'completed';
+      doc.indexingStatus = 'indexed';
+      doc.extractedTextLength = extraction.text?.length || 0;
+      doc.unitCount = extraction.numPages || 1;
+      doc.unitLabel = extraction.unitLabel || 'pages';
+      doc.headings = extraction.headings || [];
+      doc.tableCount = extraction.tableCount || 0;
+      doc.structuredProfile = extraction.profile || null;
       doc.chunksCount = chunks.length;
       doc.excerpt = chunks[0]?.text?.substring(0, 300) || '';
       doc.processingError = null;
       if (!summary) {
-        doc.summary = `Processed ${extraction.numPages} pages into ${chunks.length} vectorized chunks for organization ${req.user.organizationId?.name || ''}.`;
+        doc.summary = `Processed ${extraction.numPages} ${extraction.unitLabel || 'pages'} into ${chunks.length} vectorized chunks for organization ${req.user.organizationId?.name || ''}.`;
       }
       await doc.save();
     } catch (indexErr) {

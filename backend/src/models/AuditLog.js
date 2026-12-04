@@ -32,7 +32,7 @@ const auditLogSchema = new mongoose.Schema(
     },
     resourceType: {
       type: String,
-      enum: ['USER', 'ORGANIZATION', 'DOCUMENT', 'AUTH', 'SETTINGS', 'SYSTEM', 'AI_CHAT', 'CONVERSATION'],
+      enum: ['USER', 'ORGANIZATION', 'DOCUMENT', 'AUTH', 'SETTINGS', 'SYSTEM', 'AI_CHAT', 'CONVERSATION', 'MEMORY'],
       required: true
     },
     resourceId: {

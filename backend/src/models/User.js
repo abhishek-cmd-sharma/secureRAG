@@ -47,6 +47,10 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true
     },
+    memoryEnabled: {
+      type: Boolean,
+      default: true
+    },
     lastLoginAt: {
       type: Date,
       default: null

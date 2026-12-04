@@ -181,8 +181,72 @@ export function UsersPage() {
         </div>
       </div>
 
-      {/* Users Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+      {/* Users List / Cards (Mobile) */}
+      <div className="md:hidden space-y-3">
+        {filteredUsers.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400">
+            No users match your search criteria.
+          </div>
+        ) : (
+          filteredUsers.map(user => (
+            <div key={user.id} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={user.avatar}
+                    alt={user.name}
+                    className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-900 text-xs sm:text-sm truncate">{user.name}</p>
+                    <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                  </div>
+                </div>
+                <RoleBadge role={user.role} />
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+                <span className="truncate max-w-[140px] font-medium">{user.orgName}</span>
+                <button
+                  onClick={() => toggleUserStatus(user.id)}
+                  className="cursor-pointer"
+                  title="Click to toggle status"
+                >
+                  <StatusBadge status={user.status} />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[10px] text-slate-400">Active: {user.lastActive}</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => {
+                      setEditingUser(user);
+                      setUserModalOpen(true);
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg flex items-center gap-1 transition-colors"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+                  {currentUser.role === 'Admin' && (
+                    <button
+                      onClick={() => setDeletingUser(user)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                      title="Delete User"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Users Table (Desktop & Tablet) */}
+      <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>

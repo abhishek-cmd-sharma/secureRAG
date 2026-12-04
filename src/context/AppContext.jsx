@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { DEMO_ROLES } from '../data/mockData';
 import { api } from '../utils/api';
 
@@ -72,6 +72,7 @@ export function AppProvider({ children }) {
   });
 
   const [isAiTyping, setIsAiTyping] = useState(false);
+  const isSendingRef = useRef(false);
 
   // 3. Application Settings
   const [settings, setSettings] = useState(() => {
@@ -255,7 +256,11 @@ export function AppProvider({ children }) {
                     text: m.text || m.content || '',
                     timestamp: new Date(m.timestamp || m.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                     citations: m.citations || [],
+                    webSources: m.webSources || [],
                     searchedDocuments: m.searchedDocuments || [],
+                    toolSteps: m.toolSteps || [],
+                    taskPlan: m.taskPlan || null,
+                    contextUsed: m.contextUsed || null,
                     rewrittenQuery: m.rewrittenQuery,
                     isDenied: !!m.isDenied,
                     model: m.model,
@@ -275,6 +280,14 @@ export function AppProvider({ children }) {
           );
           setChatSessions(sessionsWithHistory);
           setActiveSessionId(prev => (prev && sessionsWithHistory.some(s => s.id === prev)) ? prev : sessionsWithHistory[0].id);
+          // Resume live polling for any active queued/running task after refresh
+          for (const sess of sessionsWithHistory) {
+            for (const m of sess.messages || []) {
+              if (m.taskPlan?.taskId && ['queued', 'running'].includes(m.taskPlan.status)) {
+                pollTaskStatus(sess.id, m.taskPlan.taskId);
+              }
+            }
+          }
         }
       } catch (e) {}
 
@@ -290,9 +303,9 @@ export function AppProvider({ children }) {
   useEffect(() => {
     async function initSession() {
       try {
-        // Test backend connectivity
+        // Test backend connectivity (accept both healthy and degraded/local modes)
         const health = await api.getHealth().catch(() => null);
-        if (health && health.status === 'healthy') {
+        if (health && (health.status === 'healthy' || health.status === 'degraded')) {
           setIsBackendConnected(true);
 
           // If token exists, verify with backend /auth/me
@@ -442,11 +455,11 @@ export function AppProvider({ children }) {
         const uploadRes = await api.uploadDocument(formData);
         if (uploadRes?.success && uploadRes.data) {
           setDocuments(prev => [uploadRes.data, ...prev]);
-          addToast(`"${newDoc.name}" uploaded, parsed, and indexed in Qdrant!`, 'success');
+          addToast(`"${newDoc.name}" uploaded, parsed, and indexed!`, 'success');
           refreshBackendData();
-          return true;
+          return uploadRes.data;
         } else {
-          throw new Error(uploadRes?.message || 'Server failed to index PDF');
+          throw new Error(uploadRes?.message || 'Server failed to index file');
         }
       }
 
@@ -598,7 +611,8 @@ export function AppProvider({ children }) {
   };
 
   const sendMessage = (text, documentScope = 'all') => {
-    if (!text.trim()) return;
+    if (!text.trim() || isSendingRef.current) return;
+    isSendingRef.current = true;
 
     let targetSessionId = activeSessionId;
     if (!targetSessionId || !chatSessions.find(s => s.id === targetSessionId)) {
@@ -639,11 +653,11 @@ export function AppProvider({ children }) {
 
     setIsAiTyping(true);
 
-    // Call real backend RAG API
+    // Call unified AI Agent endpoint (/api/agent/chat)
     (async () => {
       try {
         const docScopeParam = documentScope === 'all' ? 'all' : documentScope;
-        const chatRes = await api.askQuestion(text.trim(), docScopeParam, targetSessionId.startsWith('chat-') ? null : targetSessionId);
+        const chatRes = await api.askAgent(text.trim(), docScopeParam, targetSessionId.startsWith('chat-') ? null : targetSessionId);
 
         if (chatRes?.success && chatRes.data) {
           const aiMessage = {
@@ -652,9 +666,14 @@ export function AppProvider({ children }) {
             text: chatRes.data.answer,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             citations: chatRes.data.citations || [],
+            webSources: chatRes.data.webSources || [],
             searchedDocuments: chatRes.data.searchedDocuments || [],
+            toolSteps: chatRes.data.toolSteps || [],
+            taskPlan: chatRes.data.taskPlan || null,
+            contextUsed: chatRes.data.contextUsed || null,
             rewrittenQuery: chatRes.data.rewrittenQuery,
-            isDenied: false,
+            isDenied: Boolean(chatRes.data.isDenied),
+            isServiceError: Boolean(chatRes.data.isServiceError),
             model: chatRes.data.model,
             feedback: null
           };
@@ -674,7 +693,13 @@ export function AppProvider({ children }) {
             setActiveSessionId(String(chatRes.data.conversationId));
           }
 
+          const resolvedConvId = String(chatRes.data.conversationId || targetSessionId);
+          if (chatRes.data.taskPlan?.taskId && ['queued', 'running'].includes(chatRes.data.taskPlan.status)) {
+            pollTaskStatus(resolvedConvId, chatRes.data.taskPlan.taskId);
+          }
+
           setIsAiTyping(false);
+          isSendingRef.current = false;
           return;
         }
       } catch (err) {
@@ -693,6 +718,33 @@ export function AppProvider({ children }) {
           };
           setChatSessions(prev => prev.map(s => s.id === targetSessionId ? { ...s, messages: [...s.messages, deniedMessage] } : s));
           setIsAiTyping(false);
+          isSendingRef.current = false;
+          return;
+        }
+
+        // If error was 429 Rate Limit Exceeded
+        if (err.status === 429) {
+          const waitSec = err.retryAfterSeconds;
+          const rateMsgText = waitSec
+            ? `You're sending messages too quickly. Please wait ${waitSec} second${waitSec === 1 ? '' : 's'} before trying again.`
+            : (err.message || "You're sending messages too quickly. Please wait a moment before trying again.");
+          const rateLimitMsg = {
+            id: `msg-${Date.now() + 1}`,
+            sender: 'ai',
+            text: `⏳ **Rate Limit Reached**\n\n${rateMsgText}`,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            citations: [],
+            isDenied: false,
+            isServiceError: true,
+            retryPrompt: text.trim(),
+            retryScope: documentScope,
+            retryAfterSeconds: waitSec || null,
+            retryAvailableAt: waitSec ? Date.now() + waitSec * 1000 : null,
+            feedback: null
+          };
+          setChatSessions(prev => prev.map(s => s.id === targetSessionId ? { ...s, messages: [...s.messages, rateLimitMsg] } : s));
+          setIsAiTyping(false);
+          isSendingRef.current = false;
           return;
         }
 
@@ -705,15 +757,21 @@ export function AppProvider({ children }) {
         const realErrorMsg = {
           id: `msg-${Date.now() + 1}`,
           sender: 'ai',
-          text: `⚠️ **RAG Retrieval Notice**\n\n${errText}`,
+          text: `⚠️ **AI Service Notice**\n\n${errText}`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           citations: [],
           isDenied: false,
+          isServiceError: true,
+          retryPrompt: text.trim(),
+          retryScope: documentScope,
           feedback: null
         };
 
         setChatSessions(prev => prev.map(s => s.id === targetSessionId ? { ...s, messages: [...s.messages, realErrorMsg] } : s));
         setIsAiTyping(false);
+        isSendingRef.current = false;
+      } finally {
+        isSendingRef.current = false;
       }
     })();
   };
@@ -1001,6 +1059,145 @@ export function AppProvider({ children }) {
     refreshBackendData();
   };
 
+  const activePollsRef = useRef(new Set());
+
+  const applyTaskStatusUpdate = (sessionId, taskId, data) => {
+    setChatSessions(prev => prev.map(s => {
+      if (s.id !== sessionId) return s;
+      return {
+        ...s,
+        messages: s.messages.map(m => {
+          if (m.taskPlan?.taskId !== taskId) return m;
+          const isTerminal = !['queued', 'running', 'pending'].includes(data.status);
+          return {
+            ...m,
+            text: isTerminal && data.answer ? data.answer : m.text,
+            citations: isTerminal && Array.isArray(data.citations) ? data.citations : m.citations,
+            webSources: isTerminal && Array.isArray(data.webSources) ? data.webSources : m.webSources,
+            toolSteps: isTerminal && Array.isArray(data.toolSteps) ? data.toolSteps : m.toolSteps,
+            contextUsed: isTerminal && data.contextUsed ? data.contextUsed : m.contextUsed,
+            isDenied: isTerminal ? Boolean(data.isDenied) : m.isDenied,
+            taskPlan: {
+              ...(m.taskPlan || {}),
+              taskId: data.taskId || taskId,
+              goal: data.goal ?? m.taskPlan?.goal ?? '',
+              status: data.status,
+              progressMessage: data.progressMessage || '',
+              stopReason: data.stopReason || '',
+              pollError: '',
+              steps: Array.isArray(data.steps) ? data.steps : (m.taskPlan?.steps || [])
+            }
+          };
+        })
+      };
+    }));
+  };
+
+  const pollTaskStatus = (sessionId, taskId) => {
+    const key = `${sessionId}:${taskId}`;
+    if (!sessionId || !taskId || activePollsRef.current.has(key)) return;
+    activePollsRef.current.add(key);
+
+    (async () => {
+      try {
+        for (let attempt = 0; attempt < 120; attempt++) {
+          await new Promise(r => setTimeout(r, 700));
+          if (!activePollsRef.current.has(key)) break;
+          const res = await api.getAgentTaskStatus(taskId, String(sessionId).startsWith('chat-') ? null : sessionId);
+          if (res?.success && res.data) {
+            applyTaskStatusUpdate(sessionId, taskId, res.data);
+            if (!['queued', 'running', 'pending'].includes(res.data.status)) {
+              break;
+            }
+          }
+        }
+      } catch {
+        setChatSessions(prev => prev.map(s => {
+          if (s.id !== sessionId) return s;
+          return {
+            ...s,
+            messages: s.messages.map(m => {
+              if (m.taskPlan?.taskId !== taskId) return m;
+              return {
+                ...m,
+                taskPlan: {
+                  ...m.taskPlan,
+                  pollError: 'Live updates disconnected. Click Refresh Status to retrieve latest persisted state.'
+                }
+              };
+            })
+          };
+        }));
+      } finally {
+        activePollsRef.current.delete(key);
+      }
+    })();
+  };
+
+  const refreshAgentTaskStatus = async (sessionId, taskId) => {
+    if (!sessionId || !taskId) return;
+    try {
+      const res = await api.getAgentTaskStatus(taskId, String(sessionId).startsWith('chat-') ? null : sessionId);
+      if (res?.success && res.data) {
+        applyTaskStatusUpdate(sessionId, taskId, res.data);
+        if (['queued', 'running', 'pending'].includes(res.data.status)) {
+          pollTaskStatus(sessionId, taskId);
+        }
+      }
+    } catch (err) {
+      addToast(err.message || 'Unable to refresh task status.', 'error');
+    }
+  };
+
+  const cancelAgentTask = async (sessionId, taskId) => {
+    if (!sessionId || !taskId) return;
+    try {
+      const convId = String(sessionId).startsWith('chat-') ? null : sessionId;
+      const res = await api.cancelAgentTask(taskId, convId);
+      if (res?.success) {
+        await refreshAgentTaskStatus(sessionId, taskId);
+        addToast('Task cancellation requested.', 'info');
+      }
+    } catch (err) {
+      addToast(err.message || 'Unable to cancel task.', 'error');
+    }
+  };
+
+  const retryAgentTask = async (sessionId, taskId) => {
+    if (!sessionId || !taskId || isSendingRef.current) return;
+    isSendingRef.current = true;
+    setIsAiTyping(true);
+    try {
+      const res = await api.retryAgentTask(taskId, sessionId);
+      if (res?.success && res.data) {
+        setChatSessions(prev => prev.map(s => {
+          if (s.id !== sessionId) return s;
+          return {
+            ...s,
+            messages: s.messages.map(m => {
+              if (m.taskPlan?.taskId !== taskId) return m;
+              return {
+                ...m,
+                text: res.data.answer,
+                citations: res.data.citations || [],
+                webSources: res.data.webSources || [],
+                toolSteps: res.data.toolSteps || [],
+                taskPlan: res.data.taskPlan || null,
+                isDenied: Boolean(res.data.isDenied),
+                model: res.data.model
+              };
+            })
+          };
+        }));
+      }
+    } catch (err) {
+      addToast(err.message || 'Unable to retry task.', 'error');
+    } finally {
+      setIsAiTyping(false);
+      isSendingRef.current = false;
+    }
+  };
+
   const activeSession = chatSessions.find(s => s.id === activeSessionId) || chatSessions[0] || null;
 
   return (
@@ -1033,6 +1230,9 @@ export function AppProvider({ children }) {
         createNewSession,
         deleteSession,
         sendMessage,
+        retryAgentTask,
+        cancelAgentTask,
+        refreshAgentTaskStatus,
         runDocumentSummary,
         runDocumentComparison,
         runDocumentExtraction,

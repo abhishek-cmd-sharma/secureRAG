@@ -1,5 +1,4 @@
 import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import dns from 'dns';
 
 let mongod = null;
@@ -43,6 +42,7 @@ export async function connectDB() {
 
     if (allowMemoryDb) {
       console.log('⚡ [DB] No MONGODB_URI provided. Starting in-memory development MongoDB server (ALLOW_MEMORY_DB enabled)...');
+      const { MongoMemoryServer } = await import('mongodb-memory-server');
       mongod = await MongoMemoryServer.create({
         instance: { launchTimeout: 30000 }
       });
@@ -60,6 +60,7 @@ export async function connectDB() {
     if (allowMemoryDb && process.env.NODE_ENV !== 'production') {
       console.warn('⚠️  [DB] Falling back to MongoDB Memory Server because ALLOW_MEMORY_DB is enabled.');
       try {
+        const { MongoMemoryServer } = await import('mongodb-memory-server');
         mongod = await MongoMemoryServer.create({
           instance: { launchTimeout: 30000 }
         });

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { canAccessDocument } from '../utils/formatters';
 import { CitationDrawer } from '../components/chat/CitationDrawer';
+import { MarkdownMessage, sanitizeMarkdownUrl } from '../components/chat/MarkdownMessage';
 import { DocumentPreviewModal } from '../components/documents/DocumentPreviewModal';
 import {
   MessageSquare,
@@ -28,13 +29,22 @@ import {
   CheckSquare,
   Square,
   X,
-  FileCode
+  FileCode,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronRight,
+  RotateCcw,
+  Paperclip,
+  Loader2,
+  AlertCircle,
+  Globe
 } from 'lucide-react';
 
 export function Chat() {
   const {
     currentUser,
     documents,
+    addDocument,
     chatSessions,
     activeSession,
     activeSessionId,
@@ -42,6 +52,9 @@ export function Chat() {
     createNewSession,
     deleteSession,
     sendMessage,
+    retryAgentTask,
+    cancelAgentTask,
+    refreshAgentTaskStatus,
     runDocumentSummary,
     runDocumentComparison,
     runDocumentExtraction,
@@ -57,7 +70,7 @@ export function Chat() {
   const [activeCitation, setActiveCitation] = useState(null);
   const [previewDocFromCitation, setPreviewDocFromCitation] = useState(null);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : false);
 
   // Intelligence action menus
   const [summaryMenuOpen, setSummaryMenuOpen] = useState(false);
@@ -66,6 +79,10 @@ export function Chat() {
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const lastSubmitRef = useRef(0);
+  const [chatUploads, setChatUploads] = useState([]); // [{ id, name, status: 'uploading'|'indexed'|'failed', error }]
+  const [isDragOverChat, setIsDragOverChat] = useState(false);
 
   // Filter documents authorized for the current user
   const authorizedDocs = documents.filter(doc => canAccessDocument(currentUser.role, doc.accessLevel));
@@ -107,7 +124,9 @@ export function Chat() {
 
   const handleSend = (e) => {
     e?.preventDefault();
-    if (!inputMessage.trim() || isAiTyping) return;
+    const now = Date.now();
+    if (!inputMessage.trim() || isAiTyping || now - lastSubmitRef.current < 300) return;
+    lastSubmitRef.current = now;
     const textToSend = inputMessage;
     setInputMessage('');
 
@@ -116,6 +135,49 @@ export function Chat() {
       : selectedDocScope;
 
     sendMessage(textToSend, targetScope);
+  };
+
+  const handleChatFilesUpload = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    const uploadedIds = [];
+    for (const file of files) {
+      const tempId = `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setChatUploads(prev => [...prev, { id: tempId, name: file.name, status: 'uploading', error: null }]);
+
+      try {
+        const result = await addDocument({
+          name: file.name,
+          file,
+          accessLevel: 'Internal'
+        });
+
+        if (result && (result.id || result._id)) {
+          const docId = String(result.id || result._id);
+          uploadedIds.push(docId);
+          setChatUploads(prev =>
+            prev.map(item => (item.id === tempId ? { ...item, id: docId, status: 'indexed' } : item))
+          );
+        } else {
+          setChatUploads(prev =>
+            prev.map(item => (item.id === tempId ? { ...item, status: 'failed', error: 'Extraction or indexing failed' } : item))
+          );
+        }
+      } catch (err) {
+        setChatUploads(prev =>
+          prev.map(item => (item.id === tempId ? { ...item, status: 'failed', error: err.message } : item))
+        );
+      }
+    }
+
+    if (uploadedIds.length === 1) {
+      setIsMultiDocMode(false);
+      setSelectedDocScope(uploadedIds[0]);
+    } else if (uploadedIds.length > 1) {
+      setIsMultiDocMode(true);
+      setMultiDocSelection(prev => [...new Set([...prev, ...uploadedIds])]);
+    }
   };
 
   const handleKeyDown = (e) => {
@@ -198,73 +260,121 @@ export function Chat() {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs flex h-[calc(100vh-8.5rem)] overflow-hidden relative">
-      {/* 1. Left Chat Conversations Drawer */}
-      <div
-        className={`${
-          sidebarOpen ? 'w-64 sm:w-72' : 'w-0'
-        } shrink-0 border-r border-slate-200 bg-slate-50/60 flex flex-col transition-all duration-300 ease-in-out overflow-hidden z-10`}
-      >
-        {/* New Chat Header */}
-        <div className="p-3.5 border-b border-slate-200/80 flex items-center justify-between gap-2">
-          <button
-            onClick={createNewSession}
-            className="flex-1 flex items-center justify-center gap-2 py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Chat</span>
-          </button>
-        </div>
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs flex h-[calc(100vh-10rem)] md:h-[calc(100vh-8.5rem)] overflow-hidden relative">
+      {/* Mobile backdrop */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/50 z-40 md:hidden backdrop-blur-xs"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
-        {/* Sessions List */}
-        <div className="flex-1 p-2 space-y-1 overflow-y-auto">
-          <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-            Previous Inquiries
+      {/* Sleek edge tab to quickly expand sidebar if collapsed */}
+      {!sidebarOpen && (
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(true)}
+          className="absolute left-0 top-1/2 -translate-y-1/2 z-20 bg-white hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 border border-l-0 border-slate-200 hover:border-indigo-300 rounded-r-lg py-2 px-1 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer group flex items-center"
+          title="Open Previous Inquiries (tap to open)"
+          aria-label="Open Previous Inquiries"
+        >
+          <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 group-hover:scale-110 text-slate-500 group-hover:text-indigo-600" />
+        </button>
+      )}
+
+      {/* 1. Left Chat Conversations Drawer (Responsive Slide-over on mobile) */}
+      <div
+        className={`fixed md:static inset-y-0 left-0 z-50 md:z-20 flex flex-col transition-all duration-300 ease-in-out bg-white md:bg-slate-50/70 border-r border-slate-200 ${
+          sidebarOpen
+            ? 'w-72 translate-x-0 shadow-2xl md:shadow-none'
+            : '-translate-x-full md:translate-x-0 md:w-0 md:border-r-0 md:opacity-0 pointer-events-none'
+        }`}
+        style={{
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)'
+        }}
+      >
+        {/* Inner container */}
+        <div className="w-72 h-full flex flex-col shrink-0">
+          {/* New Chat & Close Sidebar Header */}
+          <div className="p-3 border-b border-slate-200/80 flex items-center justify-between gap-2 bg-white/50">
+            <button
+              type="button"
+              onClick={createNewSession}
+              className="flex-1 flex items-center justify-center gap-2 py-2 px-3 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white text-xs font-semibold rounded-xl shadow-xs hover:shadow transition-all duration-150 cursor-pointer active:scale-[0.98]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Chat</span>
+            </button>
+
+            {/* Tap to go / collapse button */}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50/80 rounded-xl transition-all duration-150 cursor-pointer active:scale-95 shrink-0 group"
+              title="Collapse inquiries sidebar (tap to hide)"
+              aria-label="Collapse sidebar"
+            >
+              <PanelLeftClose className="w-4 h-4 text-slate-500 group-hover:text-indigo-600 transition-colors" />
+            </button>
           </div>
 
-          {chatSessions.length === 0 ? (
-            <div className="p-4 text-center text-xs text-slate-400">
-              No conversations yet. Start a new session above!
+          {/* Sessions List */}
+          <div className="flex-1 p-2 space-y-1 overflow-y-auto">
+            <div className="flex items-center justify-between px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+              <span>Previous Inquiries</span>
+              {chatSessions.length > 0 && (
+                <span className="bg-slate-200/80 text-slate-600 px-1.5 py-0.5 rounded-full text-[9px] font-bold">
+                  {chatSessions.length}
+                </span>
+              )}
             </div>
-          ) : (
-            chatSessions.map(session => {
-              const isActive = session.id === activeSessionId;
-              return (
-                <div
-                  key={session.id}
-                  onClick={() => setActiveSessionId(session.id)}
-                  className={`group flex items-center justify-between p-2.5 rounded-xl text-xs font-medium cursor-pointer transition-all ${
-                    isActive
-                      ? 'bg-indigo-100/70 text-indigo-900 font-semibold'
-                      : 'text-slate-700 hover:bg-slate-200/50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-indigo-600' : 'text-slate-400'}`} />
-                    <span className="truncate">{session.title}</span>
-                  </div>
 
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteSession(session.id);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1 rounded-md transition-opacity"
-                    title="Delete chat"
+            {chatSessions.length === 0 ? (
+              <div className="p-4 text-center text-xs text-slate-400">
+                No conversations yet. Start a new session above!
+              </div>
+            ) : (
+              chatSessions.map(session => {
+                const isActive = session.id === activeSessionId;
+                return (
+                  <div
+                    key={session.id}
+                    onClick={() => setActiveSessionId(session.id)}
+                    className={`group flex items-center justify-between p-2.5 rounded-xl text-xs font-medium cursor-pointer transition-all duration-150 ${
+                      isActive
+                        ? 'bg-indigo-100/70 text-indigo-900 font-semibold shadow-2xs'
+                        : 'text-slate-700 hover:bg-slate-200/50 hover:text-slate-900'
+                    }`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              );
-            })
-          )}
-        </div>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MessageSquare className={`w-3.5 h-3.5 shrink-0 transition-colors ${isActive ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                      <span className="truncate">{session.title}</span>
+                    </div>
 
-        {/* Bottom Role Info */}
-        <div className="p-3 border-t border-slate-200/80 bg-white/50 text-[11px] text-slate-500">
-          <div className="flex items-center justify-between font-medium">
-            <span>Authorized Scope:</span>
-            <span className="text-indigo-600 font-semibold">{authorizedDocs.length} Docs</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteSession(session.id);
+                      }}
+                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-1 rounded-md transition-all"
+                      title="Delete chat"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Bottom Role Info */}
+          <div className="p-3 border-t border-slate-200/80 bg-white/70 text-[11px] text-slate-500">
+            <div className="flex items-center justify-between font-medium">
+              <span>Authorized Scope:</span>
+              <span className="text-indigo-600 font-semibold">{authorizedDocs.length} Docs</span>
+            </div>
           </div>
         </div>
       </div>
@@ -273,14 +383,35 @@ export function Chat() {
       <div className="flex-1 flex flex-col min-w-0 bg-white">
         {/* Chat Header */}
         <div className="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white z-10">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg text-xs font-medium"
-              title={sidebarOpen ? 'Hide chats' : 'Show chats'}
-            >
-              <Layers className="w-4 h-4" />
-            </button>
+          <div className="flex items-center gap-2.5">
+            {/* Tap to Toggle Sidebar Button */}
+            {sidebarOpen ? (
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                title="Collapse inquiries sidebar (tap to hide)"
+                aria-label="Collapse inquiries sidebar"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                className="flex items-center gap-1.5 py-1 px-2.5 bg-indigo-50 hover:bg-indigo-100/80 text-indigo-700 hover:text-indigo-900 border border-indigo-200/90 hover:border-indigo-300 rounded-xl text-xs font-semibold shadow-2xs hover:shadow-xs transition-all duration-200 cursor-pointer active:scale-95 group"
+                title="Show previous inquiries (tap to open)"
+                aria-label="Open chat history sidebar"
+              >
+                <PanelLeftOpen className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform" />
+                <span className="font-semibold text-xs">Inquiries</span>
+                {chatSessions.length > 0 && (
+                  <span className="bg-indigo-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full leading-none">
+                    {chatSessions.length}
+                  </span>
+                )}
+              </button>
+            )}
 
             <div>
               <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
@@ -293,6 +424,25 @@ export function Chat() {
                 </span>
                 <span>•</span>
                 <span>Role: {currentUser.role}</span>
+                {(selectedDocScope !== 'all' || (isMultiDocMode && multiDocSelection.length > 0)) && (
+                  <>
+                    <span>•</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedDocScope('all');
+                        setIsMultiDocMode(false);
+                        setMultiDocSelection([]);
+                        addToast('Cleared active document context', 'info', 2000);
+                      }}
+                      className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-semibold cursor-pointer"
+                      title="Clear selected document scope"
+                    >
+                      <span>Clear Context</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -571,17 +721,249 @@ export function Chat() {
                         </div>
                       )}
 
-                      {/* Searched documents indicator */}
-                      {!isUser && msg.searchedDocuments && msg.searchedDocuments.length > 0 && (
-                        <div className="flex items-center gap-1.5 mb-2.5 text-[10px] text-slate-600 bg-slate-100/80 border border-slate-200 px-2 py-0.5 rounded-md w-fit">
-                          <Layers className="w-3 h-3 text-slate-400 shrink-0" />
-                          <span>Searched {msg.searchedDocuments.length} Documents: {msg.searchedDocuments.map(d => d.title || d.name).join(', ')}</span>
+                      {/* Executed Agent Tool Activity Badges (real steps only, hidden when full taskPlan card is present) */}
+                      {!isUser && !msg.taskPlan && msg.toolSteps && msg.toolSteps.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
+                          {msg.toolSteps.map((step, sIdx) => (
+                            <span
+                              key={sIdx}
+                              className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md border ${
+                                step.status === 'failed'
+                                  ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                  : 'bg-indigo-50/70 border-indigo-200 text-indigo-700'
+                              }`}
+                            >
+                              <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                              <span>{step.label || step.tool}</span>
+                            </span>
+                          ))}
                         </div>
                       )}
 
-                      <div className="whitespace-pre-wrap space-y-2">
-                        {msg.text}
-                      </div>
+                      {/* Phase 8/9: Multi-Step Task Plan & Live Execution Progress Card */}
+                      {!isUser && msg.taskPlan && (
+                        <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div className="flex items-center gap-1.5 font-semibold text-slate-800">
+                              <ListChecks className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span>Task Plan</span>
+                              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                                msg.taskPlan.status === 'completed'
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                  : msg.taskPlan.status === 'partial'
+                                    ? 'bg-amber-50 border-amber-200 text-amber-700'
+                                    : msg.taskPlan.status === 'running'
+                                      ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                                      : msg.taskPlan.status === 'queued' || msg.taskPlan.status === 'pending'
+                                        ? 'bg-slate-100 border-slate-200 text-slate-700'
+                                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                              }`}>
+                                {['queued', 'running'].includes(msg.taskPlan.status) && (
+                                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                )}
+                                {msg.taskPlan.status}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {['queued', 'running'].includes(msg.taskPlan.status) && activeSession?.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => cancelAgentTask(activeSession.id, msg.taskPlan.taskId)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white border border-rose-300 text-rose-700 hover:bg-rose-50"
+                                >
+                                  <X className="w-3 h-3" />
+                                  Cancel
+                                </button>
+                              )}
+                              {(msg.taskPlan.pollError || ['queued', 'running'].includes(msg.taskPlan.status)) && activeSession?.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => refreshAgentTaskStatus(activeSession.id, msg.taskPlan.taskId)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  Refresh Status
+                                </button>
+                              )}
+                              {['partial', 'failed', 'cancelled'].includes(msg.taskPlan.status) && activeSession?.id && !String(activeSession.id).startsWith('chat-') && (
+                                <button
+                                  type="button"
+                                  disabled={isAiTyping}
+                                  onClick={() => retryAgentTask(activeSession.id, msg.taskPlan.taskId)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  Retry Incomplete Steps
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {msg.taskPlan.pollError && (
+                            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2">
+                              {msg.taskPlan.pollError}
+                            </p>
+                          )}
+                          {msg.taskPlan.progressMessage && (
+                            <p className="text-[11px] text-slate-600 mb-2">{msg.taskPlan.progressMessage}</p>
+                          )}
+                          <div className="space-y-1.5">
+                            {(msg.taskPlan.steps || []).map((step) => (
+                              <div
+                                key={step.stepId}
+                                className="flex items-start justify-between gap-2 rounded-lg bg-white border border-slate-200/80 px-2.5 py-1.5"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-mono text-[10px] text-slate-400">{step.stepId}</span>
+                                    <span className="font-medium text-slate-700 truncate">{step.description}</span>
+                                  </div>
+                                  {step.tool && (
+                                    <div className="text-[10px] text-slate-500 mt-0.5">
+                                      Tool: <code className="px-1 py-0.2 bg-slate-100 rounded">{step.tool}</code>
+                                      {step.dependencies?.length > 0 && (
+                                        <span className="ml-2">After: {step.dependencies.join(', ')}</span>
+                                      )}
+                                    </div>
+                                  )}
+                                  {step.error && (
+                                    <div className="text-[10px] text-rose-600 mt-0.5">{step.error}</div>
+                                  )}
+                                </div>
+                                <span className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                                  step.status === 'completed'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                    : step.status === 'running'
+                                      ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                                      : step.status === 'skipped'
+                                        ? 'bg-amber-50 border-amber-200 text-amber-700'
+                                        : step.status === 'failed'
+                                          ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                          : 'bg-slate-100 border-slate-200 text-slate-600'
+                                }`}>
+                                  {step.status}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Searched documents indicator (only shown when document tools actually searched docs) */}
+                      {!isUser && msg.searchedDocuments && msg.searchedDocuments.length > 0 && (
+                        <div className="flex items-center gap-1.5 mb-2.5 text-[10px] text-slate-600 bg-slate-100/80 border border-slate-200 px-2 py-0.5 rounded-md w-fit">
+                          <Layers className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>Searched {msg.searchedDocuments.length} Document{msg.searchedDocuments.length > 1 ? 's' : ''}: {msg.searchedDocuments.map(d => d.title || d.name).join(', ')}</span>
+                        </div>
+                      )}
+
+                      {isUser ? (
+                        <div className="whitespace-pre-wrap space-y-2">
+                          {msg.text}
+                        </div>
+                      ) : (
+                        <MarkdownMessage content={msg.text} />
+                      )}
+
+                      {/* Context Transparency Indicator (truthful metadata only; no hidden prompts) */}
+                      {!isUser && msg.contextUsed && (
+                        <div className="mt-3 pt-2 border-t border-slate-200/50 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                          <span className={`px-1.5 py-0.5 rounded font-medium border ${
+                            msg.contextUsed.groundingMode === 'hybrid'
+                              ? 'bg-violet-50 border-violet-200 text-violet-700'
+                              : msg.contextUsed.groundingMode === 'web_grounded'
+                                ? 'bg-sky-50 border-sky-200 text-sky-700'
+                                : msg.contextUsed.groundingMode === 'document_grounded'
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                  : 'bg-slate-100 border-slate-200 text-slate-600'
+                          }`}>
+                            {msg.contextUsed.groundingMode === 'hybrid'
+                              ? 'Hybrid (Docs + Web)'
+                              : msg.contextUsed.groundingMode === 'web_grounded'
+                                ? 'Web-Researched'
+                                : msg.contextUsed.groundingMode === 'document_grounded'
+                                  ? 'Document-Grounded'
+                                  : 'General Knowledge'}
+                          </span>
+                          {msg.contextUsed.webSearchUsed && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700">
+                              Web Sources: {msg.contextUsed.webSourcesCount || 0}
+                            </span>
+                          )}
+                          {msg.contextUsed.historyTurnsUsed > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                              History: {msg.contextUsed.historyTurnsUsed} turn{msg.contextUsed.historyTurnsUsed === 1 ? '' : 's'}
+                              {msg.contextUsed.conversationSummarized ? ' (+summary)' : ''}
+                            </span>
+                          )}
+                          {msg.contextUsed.memoryEnabled && msg.contextUsed.memoriesUsed?.length > 0 && (
+                            <span
+                              className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-100 text-indigo-700"
+                              title={msg.contextUsed.memoriesUsed.map(m => m.title).join(', ')}
+                            >
+                              Memories: {msg.contextUsed.memoriesUsed.length}
+                            </span>
+                          )}
+                          {msg.contextUsed.memoryEnabled === false && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-400">
+                              Memory Off
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Live Web Sources (strictly separated from internal Document Citations) */}
+                      {!isUser && msg.webSources && msg.webSources.length > 0 && (
+                        <div className="mt-4 pt-3 border-t border-slate-200/70">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 mb-2">
+                            <Globe className="w-3.5 h-3.5 text-sky-600" />
+                            <span>Live Web Sources ({msg.webSources.length})</span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {msg.webSources.map((src, sIdx) => {
+                              const safeUrl = sanitizeMarkdownUrl(src.url);
+                              if (!safeUrl) return null;
+                              return (
+                                <a
+                                  key={sIdx}
+                                  href={safeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer nofollow"
+                                  className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-sky-300 hover:bg-sky-50/40 transition-all shadow-2xs flex flex-col gap-1 group"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-semibold text-sky-700 group-hover:underline truncate">
+                                      {src.title || src.domain}
+                                    </span>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {src.sourceType === 'official' && (
+                                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                          Official
+                                        </span>
+                                      )}
+                                      <ExternalLink className="w-3 h-3 text-slate-400 group-hover:text-sky-600" />
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                                    <span className="truncate">{src.domain}</span>
+                                    {src.publishedDate && (
+                                      <>
+                                        <span>•</span>
+                                        <span>{src.publishedDate}</span>
+                                      </>
+                                    )}
+                                  </div>
+                                  {src.snippet && (
+                                    <p className="text-[10px] text-slate-600 line-clamp-2 leading-snug">
+                                      {src.snippet}
+                                    </p>
+                                  )}
+                                </a>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
 
                       {/* Ground Truth Document Citations (if any) */}
                       {!isUser && msg.citations && msg.citations.length > 0 && (
@@ -617,10 +999,35 @@ export function Chat() {
                       {!isUser && (
                         <div className="mt-3.5 pt-2.5 border-t border-slate-200/60 flex items-center justify-between text-xs text-slate-400">
                           <span className="text-[10px] text-slate-400">
-                            Zero-Trust RBAC Verified • Vector Mesh v1.8
+                            {msg.citations && msg.citations.length > 0
+                              ? 'Zero-Trust RBAC Verified • Grounded in Documents'
+                              : msg.isServiceError
+                                ? 'AI Service Notice'
+                                : 'SecureRAG AI Assistant'}
                           </span>
 
                           <div className="flex items-center gap-2">
+                            {/* Manual Retry button for rate-limited or failed responses */}
+                            {msg.isServiceError && msg.retryPrompt && (
+                              <button
+                                type="button"
+                                disabled={isAiTyping}
+                                onClick={() => {
+                                  if (msg.retryAvailableAt && Date.now() < msg.retryAvailableAt) {
+                                    const rem = Math.ceil((msg.retryAvailableAt - Date.now()) / 1000);
+                                    addToast(`Please wait ${rem} second${rem === 1 ? '' : 's'} before retrying.`, 'warning');
+                                    return;
+                                  }
+                                  sendMessage(msg.retryPrompt, msg.retryScope || 'all');
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 rounded-md transition-colors cursor-pointer disabled:opacity-40"
+                                title="Retry this request"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Retry</span>
+                              </button>
+                            )}
+
                             {/* Copy button */}
                             <button
                               onClick={() => handleCopy(msg.id, msg.text)}
@@ -689,8 +1096,76 @@ export function Chat() {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Input Bar */}
-        <div className="p-4 border-t border-slate-200 bg-white">
+        {/* Input Bar with Drag-and-Drop & Multi-File Upload */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragOverChat(true);
+          }}
+          onDragLeave={() => setIsDragOverChat(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragOverChat(false);
+            if (e.dataTransfer?.files?.length) {
+              handleChatFilesUpload(e.dataTransfer.files);
+            }
+          }}
+          className={`p-3 sm:p-4 border-t border-slate-200 transition-colors ${
+            isDragOverChat ? 'bg-indigo-50/70 border-indigo-400' : 'bg-white'
+          }`}
+          style={{
+            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))'
+          }}
+        >
+          {/* Uploaded File Status Chips */}
+          {chatUploads.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {chatUploads.map(up => (
+                <div
+                  key={up.id}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] border ${
+                    up.status === 'uploading'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : up.status === 'indexed'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                  title={up.error || up.name}
+                >
+                  {up.status === 'uploading' && <Loader2 className="w-3 h-3 animate-spin" />}
+                  {up.status === 'failed' && <AlertCircle className="w-3 h-3" />}
+                  {up.status === 'indexed' && <FileText className="w-3 h-3" />}
+                  <span className="truncate max-w-[160px] font-medium">{up.name}</span>
+                  <span className="text-[10px] opacity-75">
+                    {up.status === 'uploading' ? 'Processing...' : up.status === 'indexed' ? 'Ready' : 'Failed'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setChatUploads(prev => prev.filter(x => x.id !== up.id))}
+                    className="ml-0.5 opacity-60 hover:opacity-100 cursor-pointer"
+                    aria-label="Remove file chip"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".pdf,.docx,.txt,.md,.csv,.xlsx,.pptx,.png,.jpg,.jpeg"
+            onChange={(e) => {
+              if (e.target.files?.length) {
+                handleChatFilesUpload(e.target.files);
+                e.target.value = '';
+              }
+            }}
+            className="hidden"
+          />
+
           <form onSubmit={handleSend} className="relative">
             <textarea
               ref={inputRef}
@@ -698,17 +1173,20 @@ export function Chat() {
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={`Ask across ${
-                isMultiDocMode && multiDocSelection.length > 0
-                  ? `${multiDocSelection.length} selected documents`
-                  : selectedDocScope === 'all'
-                    ? 'all authorized documents'
-                    : 'selected document'
-              }...`}
-              className="w-full pl-4 pr-24 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 resize-none transition-all placeholder:text-slate-400 text-slate-900"
+              placeholder={`Ask anything or drop files (PDF, DOCX, XLSX, CSV, PPTX, TXT, MD, Images)...`}
+              className="w-full pl-3.5 sm:pl-4 pr-24 sm:pr-28 py-2 sm:py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 resize-none transition-all placeholder:text-slate-400 text-slate-900"
             />
 
-            <div className="absolute right-2.5 bottom-3.5 flex items-center gap-2">
+            <div className="absolute right-2 sm:right-2.5 bottom-2 sm:bottom-3.5 flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors cursor-pointer"
+                title="Attach files (PDF, DOCX, XLSX, CSV, PPTX, TXT, MD, PNG, JPG)"
+                aria-label="Attach files"
+              >
+                <Paperclip className="w-4 h-4" />
+              </button>
               <button
                 type="submit"
                 disabled={!inputMessage.trim() || isAiTyping}
@@ -720,8 +1198,8 @@ export function Chat() {
             </div>
           </form>
 
-          <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 px-1">
-            <span>Press <strong>Enter</strong> to submit, <strong>Shift + Enter</strong> for newline</span>
+          <div className="mt-1 flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400 px-1">
+            <span>Press <strong>Enter</strong> to submit</span>
             <span className="hidden sm:inline">Ground-truth verified RAG</span>
           </div>
         </div>

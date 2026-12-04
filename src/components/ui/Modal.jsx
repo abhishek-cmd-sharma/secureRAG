@@ -15,7 +15,13 @@ export function Modal({ isOpen, onClose, title, description, children, maxWidth 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto"
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)'
+      }}
+    >
       {/* Backdrop */}
       <div 
         className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity" 
@@ -23,9 +29,9 @@ export function Modal({ isOpen, onClose, title, description, children, maxWidth 
       />
 
       {/* Dialog container */}
-      <div className="min-h-full flex items-center justify-center p-4 text-center">
+      <div className="min-h-full flex items-center justify-center p-3 sm:p-4 text-center">
         <div 
-          className={`w-full ${maxWidth} transform overflow-hidden rounded-2xl bg-white p-6 text-left shadow-2xl transition-all border border-slate-200 relative animate-in fade-in zoom-in-95 duration-150`}
+          className={`w-full ${maxWidth} transform overflow-hidden rounded-2xl bg-white p-4 sm:p-6 text-left shadow-2xl transition-all border border-slate-200 relative animate-in fade-in zoom-in-95 duration-150`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

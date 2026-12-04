@@ -48,6 +48,10 @@ export function chunkDocument(inputPages, options = {}) {
         chunkIndex: chunkIndex++,
         text: pageText,
         page: pageNum,
+        slide: pageObj.slide || null,
+        sheet: pageObj.sheet || null,
+        section: pageObj.section || null,
+        chunkType: pageObj.chunkType || 'text',
         tokenCount: Math.ceil(pageText.length / CHARS_PER_TOKEN),
         chunkId: `chunk_${pageNum}_${chunkIndex}`
       });
@@ -78,6 +82,10 @@ export function chunkDocument(inputPages, options = {}) {
           chunkIndex: chunkIndex++,
           text: chunkContent,
           page: pageNum,
+          slide: pageObj.slide || null,
+          sheet: pageObj.sheet || null,
+          section: pageObj.section || null,
+          chunkType: pageObj.chunkType || 'text',
           tokenCount: Math.ceil(chunkContent.length / CHARS_PER_TOKEN),
           chunkId: `chunk_${pageNum}_${chunkIndex}`
         });

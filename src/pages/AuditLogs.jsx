@@ -199,8 +199,59 @@ export function AuditLogs() {
         </div>
       </div>
 
-      {/* Audit Log Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+      {/* Audit Logs List / Cards (Mobile) */}
+      <div className="md:hidden space-y-3">
+        {filteredLogs.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400">
+            <FileSpreadsheet className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+            <p className="font-semibold text-slate-600">No audit events match your filter</p>
+            <p className="text-[11px] mt-0.5">Try resetting search criteria to view historical logs.</p>
+          </div>
+        ) : (
+          filteredLogs.map(log => {
+            const isDenied = log.result === 'Denied';
+            return (
+              <div key={log.id} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-slate-900 text-xs sm:text-sm">{log.user}</p>
+                    <p className="text-[10px] text-slate-400">{log.email}</p>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                      isDenied
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    {isDenied ? <Lock className="w-3 h-3 text-rose-600" /> : <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
+                    {log.result}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-mono text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+                    {log.action}
+                  </span>
+                  <span className="text-[11px] text-slate-600 font-medium truncate">{log.resource}</span>
+                </div>
+
+                <p className="text-[11px] text-slate-500 bg-slate-50 p-2 rounded-xl border border-slate-100 leading-relaxed">
+                  {log.details}
+                </p>
+
+                <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100">
+                  <span className="font-mono">{log.timestamp}</span>
+                  <span className="font-mono">IP: {log.ip}</span>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Audit Log Table (Desktop & Tablet) */}
+      <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>

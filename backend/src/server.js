@@ -5,6 +5,7 @@ import { connectDB, closeDB } from './config/db.js';
 import { createApp } from './app.js';
 import { seedInitialData } from './utils/seed.js';
 import { initializeQdrant } from './services/qdrant.service.js';
+import { reconcileInterruptedTasks, shutdownTaskQueue } from './agent/taskQueue.js';
 
 const PORT = process.env.PORT || 5000;
 
@@ -12,6 +13,9 @@ async function startServer() {
   try {
     // 1. Establish database connection
     await connectDB();
+
+    // 1b. Reconcile any interrupted in-process tasks from a prior restart
+    await reconcileInterruptedTasks();
 
     // 2. Initialize or connect to Qdrant vector database
     await initializeQdrant();
@@ -34,6 +38,7 @@ async function startServer() {
     // Graceful shutdown handling
     const shutdown = async (signal) => {
       console.log(`\n[Server] Received ${signal}. Shutting down gracefully...`);
+      shutdownTaskQueue();
       server.close(async () => {
         console.log('[Server] HTTP server closed.');
         try {
