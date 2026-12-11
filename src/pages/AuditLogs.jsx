@@ -21,11 +21,6 @@ import {
 export function AuditLogs() {
   const { auditLogs, currentUser, addToast } = useApp();
 
-  // If user is Employee, RBAC blocks access
-  if (currentUser.role === 'Employee') {
-    return <AccessDenied requiredRole="Admin" />;
-  }
-
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedAction, setSelectedAction] = useState('All');
   const [selectedResult, setSelectedResult] = useState('All');
@@ -61,6 +56,11 @@ export function AuditLogs() {
       return true;
     });
   }, [auditLogs, searchTerm, selectedAction, selectedResult, selectedOrg]);
+
+  // If user is Employee, RBAC blocks access
+  if (currentUser.role === 'Employee') {
+    return <AccessDenied requiredRole="Admin" />;
+  }
 
   const handleExportCSV = () => {
     if (filteredLogs.length === 0) {

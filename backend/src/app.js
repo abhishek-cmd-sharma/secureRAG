@@ -15,11 +15,13 @@ import chatRoutes from './routes/chat.routes.js';
 import agentRoutes from './routes/agent.routes.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import { getDatabaseStatus } from './config/db.js';
+import { getJwtSecret, validateProductionSecurityConfig } from './config/security.js';
 import { getEmbeddingStatus } from './services/embedding.service.js';
 import { getQdrantStatus } from './services/qdrant.service.js';
 import { getGenerationStatus } from './services/gemini.service.js';
 
 export function createApp() {
+  validateProductionSecurityConfig();
   const app = express();
 
   // Security headers
@@ -44,6 +46,10 @@ export function createApp() {
         if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
           return callback(null, true);
         }
+        // In non-production dev mode, allow any localhost/127.0.0.1 port (e.g. Vite fallback 5174)
+        if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+          return callback(null, true);
+        }
         return callback(null, false);
       },
       credentials: true,
@@ -65,7 +71,7 @@ export function createApp() {
       const token = req.cookies?.token ||
         (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.split(' ')[1] : null);
       if (token) {
-        const secret = process.env.JWT_SECRET || 'securerag_jwt_super_secret_enterprise_token_key_2026_xyz!@#';
+        const secret = getJwtSecret();
         const decoded = jwt.verify(token, secret);
         if (decoded?.id) {
           return `user:${decoded.organizationId || 'org'}:${decoded.id}`;

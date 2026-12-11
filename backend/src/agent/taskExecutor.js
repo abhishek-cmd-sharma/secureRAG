@@ -149,6 +149,22 @@ function deduplicateWebSources(sources) {
   });
 }
 
+function verifyTaskResult({ plan, answer, citations, webSources }) {
+  const totalSteps = (plan.steps || []).length;
+  const completedSteps = (plan.steps || []).filter(s => s.status === 'completed').length;
+  const hasCitations = (citations?.length || 0) > 0 || (webSources?.length || 0) > 0;
+  const verified = plan.status === 'completed' && completedSteps === totalSteps && Boolean((answer || '').trim());
+  return {
+    verified,
+    completedSteps,
+    totalSteps,
+    hasCitations,
+    notes: verified
+      ? `All ${totalSteps} step(s) verified complete.`
+      : `Task ended with status "${plan.status}" (${completedSteps}/${totalSteps} completed).`
+  };
+}
+
 async function synthesizeFinalAnswer({ message, plan, stepOutputs, taskStatus, stopReason }) {
   const completedOutputs = plan.steps
     .filter(s => s.status === 'completed' && stepOutputs.has(s.stepId))
@@ -319,8 +335,10 @@ export async function executeTaskPlan({
   const stepOutputs = new Map();
   const collectedCitations = [];
   const collectedWebSources = [];
+  const collectedDeliverables = [];
   const toolSteps = [];
   let isDenied = false;
+  let awaitingApproval = false;
 
   try {
     for (const stepId of normalizedPlan.executionOrder) {
@@ -336,7 +354,11 @@ export async function executeTaskPlan({
       }
 
       // Check cancellation
-      if (activeEntry.cancelled) {
+      if (awaitingApproval) {
+      finalStatus = 'awaiting_approval';
+      finalStopReason = taskState.stopReason;
+      finalProgressMessage = taskState.progressMessage;
+    } else if (activeEntry.cancelled) {
         step.status = 'skipped';
         step.error = 'Skipped because task was cancelled by user.';
         continue;
@@ -359,6 +381,16 @@ export async function executeTaskPlan({
         step.status = 'skipped';
         step.error = `Skipped because prerequisite step "${failedDep.stepId}" did not complete (${failedDep.status}).`;
         continue;
+      }
+
+      // Pause cleanly if step requires explicit user approval
+      if (step.requiresApproval && !step.approved) {
+        awaitingApproval = true;
+        taskState.status = 'awaiting_approval';
+        taskState.progressMessage = `Awaiting user approval for ${step.stepId}: ${step.description}`;
+        taskState.stopReason = `Step "${step.stepId}" (${step.tool}) requires your approval before proceeding.`;
+        await emitProgress();
+        break;
       }
 
       // Build minimal required args (never blindly forwarding untrusted text as instructions)
@@ -411,6 +443,9 @@ export async function executeTaskPlan({
         if (Array.isArray(result.webSources)) {
           collectedWebSources.push(...result.webSources);
         }
+        if (Array.isArray(result.deliverables)) {
+          collectedDeliverables.push(...result.deliverables);
+        }
 
         toolSteps.push({
           tool: step.tool,
@@ -440,7 +475,11 @@ export async function executeTaskPlan({
     let finalStopReason = taskState.stopReason || '';
     let finalProgressMessage = '';
 
-    if (activeEntry.cancelled) {
+    if (awaitingApproval) {
+      finalStatus = 'awaiting_approval';
+      finalStopReason = taskState.stopReason;
+      finalProgressMessage = taskState.progressMessage;
+    } else if (activeEntry.cancelled) {
       finalStatus = 'cancelled';
       finalStopReason = finalStopReason || 'Task cancelled by user.';
       finalProgressMessage = `Cancelled after ${completedCount}/${taskState.steps.length} step(s) completed.`;
@@ -472,11 +511,18 @@ export async function executeTaskPlan({
     taskState.status = finalStatus;
     taskState.stopReason = finalStopReason;
     taskState.progressMessage = finalProgressMessage;
+    taskState.verification = verifyTaskResult({
+      plan: taskState,
+      answer,
+      citations: collectedCitations,
+      webSources: collectedWebSources
+    });
 
     return {
       answer,
       citations: deduplicateCitations(collectedCitations),
       webSources: deduplicateWebSources(collectedWebSources),
+      deliverables: collectedDeliverables,
       toolSteps,
       taskPlan: taskState,
       isDenied,

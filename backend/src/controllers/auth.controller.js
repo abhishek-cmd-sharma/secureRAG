@@ -3,9 +3,10 @@ import bcrypt from 'bcrypt';
 import { User } from '../models/User.js';
 import { Organization } from '../models/Organization.js';
 import { createAuditLog } from '../utils/auditService.js';
+import { getJwtSecret } from '../config/security.js';
 
 function generateToken(user) {
-  const secret = process.env.JWT_SECRET || 'securerag_jwt_super_secret_enterprise_token_key_2026_xyz!@#';
+  const secret = getJwtSecret();
   return jwt.sign(
     {
       id: user._id,

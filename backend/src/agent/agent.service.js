@@ -100,7 +100,8 @@ export async function processAgentRequest({
     getActiveUserMemories({
       userId: user._id,
       organizationId: userOrgId,
-      memoryEnabled
+      memoryEnabled,
+      query: trimmedMessage
     })
   ]);
 
@@ -219,6 +220,7 @@ export async function processAgentRequest({
             targetMsg.text = finalResult.answer;
             targetMsg.citations = finalResult.citations || [];
             targetMsg.webSources = finalWebSources;
+            targetMsg.deliverables = finalResult.deliverables || [];
             targetMsg.toolSteps = finalResult.toolSteps || [];
             targetMsg.isDenied = Boolean(finalResult.isDenied);
             targetMsg.contextUsed = {
@@ -360,6 +362,7 @@ export async function processAgentRequest({
       assistantMessage: agentResult.answer,
       citations: agentResult.citations || [],
       webSources,
+      deliverables: agentResult.deliverables || [],
       toolSteps: agentResult.toolSteps || [],
       taskPlan: agentResult.taskPlan || null,
       contextUsed,
@@ -386,6 +389,7 @@ export async function processAgentRequest({
     answer: agentResult.answer,
     citations: agentResult.citations || [],
     webSources,
+    deliverables: agentResult.deliverables || [],
     toolSteps: agentResult.toolSteps || [],
     taskPlan: agentResult.taskPlan || null,
     searchedDocuments,
@@ -434,6 +438,7 @@ export async function getTaskStatusForUser({ user, taskId, conversationId = null
     answer: msg.text || '',
     citations: msg.citations || [],
     webSources: msg.webSources || [],
+    deliverables: msg.deliverables || [],
     toolSteps: msg.toolSteps || [],
     contextUsed: msg.contextUsed || null,
     isDenied: Boolean(msg.isDenied)
@@ -556,6 +561,7 @@ export async function retryAgentTask({ req, user, conversationId, taskId }) {
   targetMsg.toolSteps = retryResult.toolSteps;
   targetMsg.citations = retryResult.citations || [];
   targetMsg.webSources = retryResult.webSources || [];
+  targetMsg.deliverables = retryResult.deliverables || [];
   targetMsg.isDenied = Boolean(retryResult.isDenied);
 
   await conv.save();
@@ -575,9 +581,136 @@ export async function retryAgentTask({ req, user, conversationId, taskId }) {
     answer: retryResult.answer,
     citations: retryResult.citations || [],
     webSources: retryResult.webSources || [],
+    deliverables: retryResult.deliverables || [],
     toolSteps: retryResult.toolSteps || [],
     taskPlan: retryResult.taskPlan,
     isDenied: Boolean(retryResult.isDenied),
     model: retryResult.model
+  };
+}
+
+/**
+ * Approves or declines a gated step in an awaiting_approval task plan.
+ * Strictly enforces userId + organizationId scoping and audit logging.
+ */
+export async function approveAgentTask({ req, user, conversationId, taskId, approved = true }) {
+  const userOrgId = user.organizationId?._id || user.organizationId;
+  const userRole = (user.role || '').toLowerCase();
+
+  if (!conversationId || !taskId) {
+    throw Object.assign(new Error('conversationId and taskId are required.'), { statusCode: 400 });
+  }
+
+  const conv = await Conversation.findOne({
+    _id: conversationId,
+    organizationId: userOrgId,
+    userId: user._id
+  });
+
+  if (!conv) {
+    throw Object.assign(new Error('Conversation not found or access unauthorized.'), { statusCode: 404 });
+  }
+
+  const targetMsg = conv.messages.find(m => m.taskPlan?.taskId === taskId);
+  if (!targetMsg || !targetMsg.taskPlan) {
+    throw Object.assign(new Error('Task plan not found in conversation.'), { statusCode: 404 });
+  }
+
+  if (targetMsg.taskPlan.status !== 'awaiting_approval') {
+    throw Object.assign(new Error('Task is not currently awaiting approval.'), { statusCode: 409 });
+  }
+
+  if (!approved) {
+    targetMsg.taskPlan.status = 'cancelled';
+    targetMsg.taskPlan.stopReason = 'Declined by user at approval gate.';
+    targetMsg.taskPlan.progressMessage = 'Task cancelled after user declined approval.';
+    for (const s of targetMsg.taskPlan.steps || []) {
+      if (s.status !== 'completed') {
+        s.status = 'skipped';
+        s.error = 'Skipped because user declined approval.';
+      }
+    }
+    targetMsg.text = 'Task execution stopped because you declined approval for the gated step.';
+    await conv.save();
+
+    await createAuditLog({
+      req,
+      action: 'AGENT_TASK_APPROVAL',
+      resourceType: 'AI_CHAT',
+      resourceId: String(conv._id),
+      result: 'denied',
+      details: `User declined approval for task ${taskId}.`
+    });
+
+    return {
+      conversationId: conv._id,
+      messageId: targetMsg._id,
+      answer: targetMsg.text,
+      citations: targetMsg.citations || [],
+      webSources: targetMsg.webSources || [],
+      deliverables: targetMsg.deliverables || [],
+      toolSteps: targetMsg.toolSteps || [],
+      taskPlan: targetMsg.taskPlan,
+      isDenied: false,
+      model: 'securerag-task-coordinator'
+    };
+  }
+
+  // Approve the first pending requiresApproval step and resume execution
+  let marked = false;
+  const resumedSteps = (targetMsg.taskPlan.steps || []).map(s => {
+    const plain = s.toObject ? s.toObject() : { ...s };
+    if (!marked && plain.status === 'pending' && plain.requiresApproval && !plain.approved) {
+      plain.approved = true;
+      marked = true;
+    }
+    return plain;
+  });
+
+  const activeDocIds = (conv.attachedDocumentIds || []).map(id => String(id));
+  const resumeResult = await executeTaskPlan({
+    taskId,
+    plan: { goal: targetMsg.taskPlan.goal || '', steps: resumedSteps },
+    message: targetMsg.taskPlan.goal || 'Resume approved task',
+    toolContext: {
+      req,
+      organizationId: userOrgId,
+      userId: user._id,
+      userRole,
+      activeDocIds,
+      conversationId: conv._id,
+      disableWebSearch: false
+    }
+  });
+
+  targetMsg.text = resumeResult.answer;
+  targetMsg.taskPlan = resumeResult.taskPlan;
+  targetMsg.toolSteps = resumeResult.toolSteps;
+  targetMsg.citations = resumeResult.citations || [];
+  targetMsg.webSources = resumeResult.webSources || [];
+  targetMsg.deliverables = resumeResult.deliverables || [];
+  targetMsg.isDenied = Boolean(resumeResult.isDenied);
+  await conv.save();
+
+  await createAuditLog({
+    req,
+    action: 'AGENT_TASK_APPROVAL',
+    resourceType: 'AI_CHAT',
+    resourceId: String(conv._id),
+    result: 'allowed',
+    details: `User approved task ${taskId}; status=${resumeResult.taskPlan?.status}.`
+  });
+
+  return {
+    conversationId: conv._id,
+    messageId: targetMsg._id,
+    answer: resumeResult.answer,
+    citations: resumeResult.citations || [],
+    webSources: resumeResult.webSources || [],
+    deliverables: resumeResult.deliverables || [],
+    toolSteps: resumeResult.toolSteps || [],
+    taskPlan: resumeResult.taskPlan,
+    isDenied: Boolean(resumeResult.isDenied),
+    model: resumeResult.model
   };
 }

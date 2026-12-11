@@ -1,8 +1,20 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { DEMO_ROLES } from '../data/mockData';
 import { api } from '../utils/api';
 
 const AppContext = createContext(null);
+const DEFAULT_AVATAR = 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80';
+
+function formatAuthUser(u) {
+  return {
+    id: u._id,
+    name: u.name,
+    email: u.email,
+    orgId: u.organizationId?._id || u.organizationId,
+    orgName: u.organizationId?.name || 'SecureRAG Workspace',
+    title: u.title || 'Member',
+    avatar: u.avatar || DEFAULT_AVATAR
+  };
+}
 
 // Purge legacy prototype mock data from local storage
 function getCleanCollection(key, mockPrefixes = []) {
@@ -29,16 +41,26 @@ function getCleanCollection(key, mockPrefixes = []) {
 }
 
 export function AppProvider({ children }) {
-  // 1. Authentication & Role state
+  // 1. Authentication state
   const [currentUser, setCurrentUser] = useState(() => {
-    const saved = localStorage.getItem('securerag_user');
-    return saved ? JSON.parse(saved) : DEMO_ROLES.admin;
+    try {
+      const saved = localStorage.getItem('securerag_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
 
   const [isLoggedIn, setIsLoggedIn] = useState(() => {
-    const saved = localStorage.getItem('securerag_auth');
-    return saved !== null ? JSON.parse(saved) : true;
+    try {
+      const savedAuth = localStorage.getItem('securerag_auth');
+      const hasToken = Boolean(localStorage.getItem('securerag_jwt_token'));
+      return savedAuth === 'true' && hasToken;
+    } catch {
+      return false;
+    }
   });
+  const [isAuthChecking, setIsAuthChecking] = useState(true);
 
   const [isBackendConnected, setIsBackendConnected] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
@@ -87,8 +109,9 @@ export function AppProvider({ children }) {
         timezone: 'America/New_York (UTC-5)'
       },
       appearance: {
+        theme: 'light',
         density: 'comfortable',
-        accentColor: 'indigo',
+        accentColor: 'blue',
         showConfidenceMetrics: true,
         highContrastBorders: false
       },
@@ -165,7 +188,31 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     localStorage.setItem('securerag_settings', JSON.stringify(settings));
+    const activeTheme = settings?.appearance?.theme === 'dark' ? 'dark' : 'light';
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', activeTheme === 'dark');
+    }
   }, [settings]);
+
+  const theme = settings?.appearance?.theme === 'dark' ? 'dark' : 'light';
+  const setTheme = useCallback((nextTheme) => {
+    setSettings(prev => ({
+      ...prev,
+      appearance: {
+        ...prev.appearance,
+        theme: nextTheme === 'dark' ? 'dark' : 'light'
+      }
+    }));
+  }, []);
+  const toggleTheme = useCallback(() => {
+    setSettings(prev => ({
+      ...prev,
+      appearance: {
+        ...prev.appearance,
+        theme: prev?.appearance?.theme === 'dark' ? 'light' : 'dark'
+      }
+    }));
+  }, []);
 
   // Fetch live backend data
   const refreshBackendData = useCallback(async () => {
@@ -240,23 +287,34 @@ export function AppProvider({ children }) {
       try {
         const convRes = await api.getConversations();
         if (convRes?.success && Array.isArray(convRes.data) && convRes.data.length > 0) {
+          let customTitles = {};
+          try {
+            customTitles = JSON.parse(localStorage.getItem('securerag_session_titles') || '{}');
+          } catch {
+            customTitles = {};
+          }
           const sessionsWithHistory = await Promise.all(
             convRes.data.map(async (c) => {
+              const isoDate = c.updatedAt || c.createdAt || new Date().toISOString();
+              const resolvedTitle = customTitles[String(c.id)] || c.title;
               try {
                 const full = await api.getConversationById(c.id);
                 const msgs = full?.data?.messages || [];
                 return {
                   id: String(c.id),
-                  title: c.title,
-                  createdAt: new Date(c.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                  title: resolvedTitle,
+                  rawCreatedAt: isoDate,
+                  createdAt: new Date(isoDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                   documentScope: 'all',
                   messages: msgs.map(m => ({
                     id: String(m._id || m.id || `msg-${Date.now()}`),
                     sender: m.sender === 'assistant' ? 'ai' : m.sender,
                     text: m.text || m.content || '',
                     timestamp: new Date(m.timestamp || m.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    attachments: m.attachments || [],
                     citations: m.citations || [],
                     webSources: m.webSources || [],
+                    deliverables: m.deliverables || [],
                     searchedDocuments: m.searchedDocuments || [],
                     toolSteps: m.toolSteps || [],
                     taskPlan: m.taskPlan || null,
@@ -270,8 +328,9 @@ export function AppProvider({ children }) {
               } catch {
                 return {
                   id: String(c.id),
-                  title: c.title,
-                  createdAt: new Date(c.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                  title: resolvedTitle,
+                  rawCreatedAt: isoDate,
+                  createdAt: new Date(isoDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                   documentScope: 'all',
                   messages: []
                 };
@@ -303,143 +362,83 @@ export function AppProvider({ children }) {
   useEffect(() => {
     async function initSession() {
       try {
-        // Test backend connectivity (accept both healthy and degraded/local modes)
         const health = await api.getHealth().catch(() => null);
         if (health && (health.status === 'healthy' || health.status === 'degraded')) {
           setIsBackendConnected(true);
+        }
 
-          // If token exists, verify with backend /auth/me
-          const token = api.getToken();
-          if (token) {
-            try {
-              const meRes = await api.getMe();
-              if (meRes?.success && meRes.user) {
-                const u = meRes.user;
-                const formattedUser = {
-                  id: u._id,
-                  name: u.name,
-                  email: u.email,
-                  role: u.role.charAt(0).toUpperCase() + u.role.slice(1),
-                  roleKey: u.role.toLowerCase(),
-                  orgId: u.organizationId?._id || u.organizationId,
-                  orgName: u.organizationId?.name || 'NovaCorp Global',
-                  title: u.title || 'Enterprise User',
-                  avatar: u.avatar || DEMO_ROLES[u.role.toLowerCase()]?.avatar || DEMO_ROLES.admin.avatar,
-                  badge: u.role === 'admin' ? 'Enterprise Admin' : u.role === 'manager' ? 'Team Manager' : 'Standard Access'
-                };
-                setCurrentUser(formattedUser);
-                setIsLoggedIn(true);
-                refreshBackendData();
-                return;
-              }
-            } catch (authErr) {
-              // Token expired, clear token
-              api.setToken(null);
-            }
-          }
-
-          // Initial auto-login with default admin token so user can explore immediately
+        const token = api.getToken();
+        const savedAuth = localStorage.getItem('securerag_auth') === 'true';
+        if (token || savedAuth) {
           try {
-            const loginRes = await api.login('admin@novacorp.com', 'SecurePass123!');
-            if (loginRes?.success) {
-              const u = loginRes.user;
-              const formattedUser = {
-                id: u._id,
-                name: u.name,
-                email: u.email,
-                role: u.role.charAt(0).toUpperCase() + u.role.slice(1),
-                roleKey: u.role.toLowerCase(),
-                orgId: u.organizationId?._id || u.organizationId,
-                orgName: u.organizationId?.name || 'NovaCorp Global',
-                title: u.title || 'Enterprise User',
-                avatar: u.avatar || DEMO_ROLES.admin.avatar,
-                badge: 'Enterprise Admin'
-              };
-              setCurrentUser(formattedUser);
+            const meRes = await api.getMe();
+            if (meRes?.success && meRes.user) {
+              setCurrentUser(formatAuthUser(meRes.user));
               setIsLoggedIn(true);
               refreshBackendData();
+              return;
             }
-          } catch (e) {}
+          } catch {
+            api.setToken(null);
+          }
         }
-      } catch (err) {
-        console.warn('Backend server not detected, running with local mock fallback.');
+
+        setIsLoggedIn(false);
+        setCurrentUser(null);
+      } catch {
+        setIsLoggedIn(false);
+        setCurrentUser(null);
+      } finally {
+        setIsAuthChecking(false);
       }
     }
     initSession();
   }, [refreshBackendData]);
 
-  // Auth & Role functions
-  const login = async (roleKey = 'admin', customPassword = 'SecurePass123!') => {
-    const roleUser = DEMO_ROLES[roleKey] || DEMO_ROLES.admin;
-    try {
-      const res = await api.login(roleUser.email, customPassword);
-      if (res?.success) {
-        const u = res.user;
-        const formattedUser = {
-          id: u._id,
-          name: u.name,
-          email: u.email,
-          role: u.role.charAt(0).toUpperCase() + u.role.slice(1),
-          roleKey: u.role.toLowerCase(),
-          orgId: u.organizationId?._id || u.organizationId,
-          orgName: u.organizationId?.name || 'NovaCorp Global',
-          title: u.title || roleUser.title,
-          avatar: u.avatar || roleUser.avatar,
-          badge: roleUser.badge
-        };
-        setCurrentUser(formattedUser);
-        setIsLoggedIn(true);
-        setIsBackendConnected(true);
-        addToast(`Signed in as ${formattedUser.name} (${formattedUser.role})`, 'success');
-        refreshBackendData();
-        return { success: true };
-      }
-    } catch (err) {
-      // Fallback to local mock if backend offline
-      setCurrentUser(roleUser);
+  // Auth functions
+  const login = async (email, password) => {
+    const res = await api.login((email || '').trim(), password);
+    if (res?.success && res.user) {
+      const formattedUser = formatAuthUser(res.user);
+      setCurrentUser(formattedUser);
       setIsLoggedIn(true);
-      addToast(`Signed in as ${roleUser.name} (${roleUser.role})`, 'success');
+      setIsBackendConnected(true);
+      addToast(`Welcome back, ${formattedUser.name}`, 'success');
+      refreshBackendData();
       return { success: true };
     }
+    throw new Error(res?.message || 'Invalid credentials');
+  };
+
+  const register = async (name, email, password) => {
+    const res = await api.register((name || '').trim(), (email || '').trim(), password);
+    if (res?.success && res.user) {
+      const formattedUser = formatAuthUser(res.user);
+      setCurrentUser(formattedUser);
+      setIsLoggedIn(true);
+      setIsBackendConnected(true);
+      addToast(`Welcome to SecureRAG AI, ${formattedUser.name}`, 'success');
+      refreshBackendData();
+      return { success: true };
+    }
+    throw new Error(res?.message || 'Registration failed');
   };
 
   const logout = async () => {
     try {
       await api.logout();
-    } catch (e) {}
-    setIsLoggedIn(false);
-    addToast('Signed out of session', 'info');
-  };
-
-  const switchRole = async (roleKey) => {
-    const newRoleUser = DEMO_ROLES[roleKey];
-    if (!newRoleUser) return;
-
-    try {
-      // Authenticate as this role on the real backend to get verified token & permissions
-      const res = await api.login(newRoleUser.email, 'SecurePass123!');
-      if (res?.success) {
-        const u = res.user;
-        const formattedUser = {
-          id: u._id,
-          name: u.name,
-          email: u.email,
-          role: u.role.charAt(0).toUpperCase() + u.role.slice(1),
-          roleKey: u.role.toLowerCase(),
-          orgId: u.organizationId?._id || u.organizationId,
-          orgName: u.organizationId?.name || 'NovaCorp Global',
-          title: u.title || newRoleUser.title,
-          avatar: u.avatar || newRoleUser.avatar,
-          badge: newRoleUser.badge
-        };
-        setCurrentUser(formattedUser);
-        refreshBackendData();
-      }
-    } catch (err) {
-      setCurrentUser(newRoleUser);
+    } catch {
+      // ignore network errors during logout
     }
-
-    addToast(`Role switched to ${newRoleUser.role} (${newRoleUser.name})`, 'info');
+    api.setToken(null);
+    localStorage.removeItem('securerag_user');
+    localStorage.removeItem('securerag_auth');
+    localStorage.removeItem('securerag_chats');
+    setCurrentUser(null);
+    setIsLoggedIn(false);
+    setChatSessions([]);
+    setActiveSessionId(null);
+    addToast('Signed out', 'info');
   };
 
   // Document Operations
@@ -582,15 +581,31 @@ export function AppProvider({ children }) {
   // Chat Operations
   const createNewSession = () => {
     const newId = `chat-${Date.now()}`;
+    const nowIso = new Date().toISOString();
     const newSession = {
       id: newId,
-      title: 'New Knowledge Search',
-      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      title: 'New Chat',
+      rawCreatedAt: nowIso,
+      createdAt: new Date(nowIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       documentScope: 'all',
       messages: []
     };
     setChatSessions(prev => [newSession, ...prev]);
     setActiveSessionId(newId);
+  };
+
+  const renameSession = (sessionId, newTitle) => {
+    const trimmed = (newTitle || '').trim();
+    if (!trimmed) return;
+    try {
+      const customTitles = JSON.parse(localStorage.getItem('securerag_session_titles') || '{}');
+      customTitles[String(sessionId)] = trimmed;
+      localStorage.setItem('securerag_session_titles', JSON.stringify(customTitles));
+    } catch {
+      // ignore storage errors
+    }
+    setChatSessions(prev => prev.map(s => (s.id === sessionId ? { ...s, title: trimmed } : s)));
+    addToast('Conversation renamed', 'success', 2000);
   };
 
   const deleteSession = async (sessionId) => {
@@ -599,6 +614,14 @@ export function AppProvider({ children }) {
         await api.deleteConversation(sessionId);
       }
     } catch (e) {}
+
+    try {
+      const customTitles = JSON.parse(localStorage.getItem('securerag_session_titles') || '{}');
+      delete customTitles[String(sessionId)];
+      localStorage.setItem('securerag_session_titles', JSON.stringify(customTitles));
+    } catch {
+      // ignore
+    }
 
     setChatSessions(prev => {
       const remaining = prev.filter(s => s.id !== sessionId);
@@ -610,17 +633,19 @@ export function AppProvider({ children }) {
     addToast('Chat conversation deleted', 'info');
   };
 
-  const sendMessage = (text, documentScope = 'all') => {
+  const sendMessage = (text, documentScope = 'all', attachments = []) => {
     if (!text.trim() || isSendingRef.current) return;
     isSendingRef.current = true;
 
+    const nowIso = new Date().toISOString();
     let targetSessionId = activeSessionId;
     if (!targetSessionId || !chatSessions.find(s => s.id === targetSessionId)) {
       const newId = `chat-${Date.now()}`;
       const newSession = {
         id: newId,
-        title: text.length > 30 ? text.substring(0, 30) + '...' : text,
-        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        title: text.length > 36 ? text.substring(0, 36) + '...' : text,
+        rawCreatedAt: nowIso,
+        createdAt: new Date(nowIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         documentScope: documentScope,
         messages: []
       };
@@ -633,17 +658,19 @@ export function AppProvider({ children }) {
       id: `msg-${Date.now()}`,
       sender: 'user',
       text: text.trim(),
+      attachments: Array.isArray(attachments) ? attachments : [],
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
 
     setChatSessions(prev => prev.map(s => {
       if (s.id === targetSessionId) {
-        const title = s.messages.length === 0 
-          ? (text.length > 30 ? text.substring(0, 30) + '...' : text)
+        const title = s.messages.length === 0
+          ? (text.length > 36 ? text.substring(0, 36) + '...' : text)
           : s.title;
         return {
           ...s,
           title,
+          rawCreatedAt: nowIso,
           documentScope,
           messages: [...s.messages, userMessage]
         };
@@ -667,6 +694,7 @@ export function AppProvider({ children }) {
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             citations: chatRes.data.citations || [],
             webSources: chatRes.data.webSources || [],
+            deliverables: chatRes.data.deliverables || [],
             searchedDocuments: chatRes.data.searchedDocuments || [],
             toolSteps: chatRes.data.toolSteps || [],
             taskPlan: chatRes.data.taskPlan || null,
@@ -1046,8 +1074,8 @@ export function AppProvider({ children }) {
     localStorage.removeItem('securerag_settings');
     localStorage.removeItem('securerag_jwt_token');
 
-    setCurrentUser(DEMO_ROLES.admin);
-    setIsLoggedIn(true);
+    setCurrentUser(null);
+    setIsLoggedIn(false);
     setOrganizations([]);
     setUsers([]);
     setDocuments([]);
@@ -1074,6 +1102,7 @@ export function AppProvider({ children }) {
             text: isTerminal && data.answer ? data.answer : m.text,
             citations: isTerminal && Array.isArray(data.citations) ? data.citations : m.citations,
             webSources: isTerminal && Array.isArray(data.webSources) ? data.webSources : m.webSources,
+            deliverables: isTerminal && Array.isArray(data.deliverables) ? data.deliverables : m.deliverables,
             toolSteps: isTerminal && Array.isArray(data.toolSteps) ? data.toolSteps : m.toolSteps,
             contextUsed: isTerminal && data.contextUsed ? data.contextUsed : m.contextUsed,
             isDenied: isTerminal ? Boolean(data.isDenied) : m.isDenied,
@@ -1181,6 +1210,7 @@ export function AppProvider({ children }) {
                 text: res.data.answer,
                 citations: res.data.citations || [],
                 webSources: res.data.webSources || [],
+                deliverables: res.data.deliverables || [],
                 toolSteps: res.data.toolSteps || [],
                 taskPlan: res.data.taskPlan || null,
                 isDenied: Boolean(res.data.isDenied),
@@ -1198,6 +1228,42 @@ export function AppProvider({ children }) {
     }
   };
 
+  const approveAgentTask = async (sessionId, taskId, approved = true) => {
+    if (!sessionId || !taskId || isSendingRef.current) return;
+    isSendingRef.current = true;
+    setIsAiTyping(true);
+    try {
+      const res = await api.approveAgentTask(taskId, sessionId, approved);
+      if (res?.success && res.data) {
+        setChatSessions(prev => prev.map(s => {
+          if (s.id !== sessionId) return s;
+          return {
+            ...s,
+            messages: s.messages.map(m => {
+              if (m.taskPlan?.taskId !== taskId) return m;
+              return {
+                ...m,
+                text: res.data.answer,
+                citations: res.data.citations || [],
+                webSources: res.data.webSources || [],
+                deliverables: res.data.deliverables || [],
+                toolSteps: res.data.toolSteps || [],
+                taskPlan: res.data.taskPlan || null,
+                isDenied: Boolean(res.data.isDenied),
+                model: res.data.model
+              };
+            })
+          };
+        }));
+      }
+    } catch (err) {
+      addToast(err.message || 'Unable to process approval.', 'error');
+    } finally {
+      setIsAiTyping(false);
+      isSendingRef.current = false;
+    }
+  };
+
   const activeSession = chatSessions.find(s => s.id === activeSessionId) || chatSessions[0] || null;
 
   return (
@@ -1205,13 +1271,14 @@ export function AppProvider({ children }) {
       value={{
         currentUser,
         isLoggedIn,
+        isAuthChecking,
         isBackendConnected,
         isLoadingData,
         refreshBackendData,
         dashboardKpis,
         login,
+        register,
         logout,
-        switchRole,
         organizations,
         addOrganization,
         users,
@@ -1228,9 +1295,14 @@ export function AppProvider({ children }) {
         activeSessionId,
         setActiveSessionId,
         createNewSession,
+        renameSession,
         deleteSession,
         sendMessage,
+        theme,
+        setTheme,
+        toggleTheme,
         retryAgentTask,
+        approveAgentTask,
         cancelAgentTask,
         refreshAgentTaskStatus,
         runDocumentSummary,

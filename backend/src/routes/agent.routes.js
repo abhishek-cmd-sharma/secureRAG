@@ -6,6 +6,8 @@ import {
   getTaskStatus,
   cancelTask,
   retryTask,
+  approveTask,
+  downloadDeliverable,
   getMemories,
   updateMemorySettings,
   createMemory,
@@ -41,6 +43,17 @@ router.post(
   [body('conversationId').trim().notEmpty().withMessage('conversationId is required.')],
   retryTask
 );
+router.post(
+  '/tasks/:taskId/approve',
+  [
+    body('conversationId').trim().notEmpty().withMessage('conversationId is required.'),
+    body('approved').optional().isBoolean()
+  ],
+  approveTask
+);
+
+// Secure downloadable deliverables
+router.get('/deliverables/:id/download', downloadDeliverable);
 
 // User-controlled AI Memory endpoints
 router.get('/memories', getMemories);

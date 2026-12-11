@@ -47,14 +47,7 @@ export function Documents() {
   // Filter documents based on role permission and user filter selections
   const filteredDocuments = useMemo(() => {
     return documents.filter(doc => {
-      // 1. Role-based Access Enforcement:
-      // If Employee, only show Public & Internal
-      const isRoleAllowed = canAccessDocument(currentUser.role, doc.accessLevel);
-      if (!isRoleAllowed && currentUser.role === 'Employee') {
-        return false;
-      }
-
-      // 2. Search term
+      // Search term
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase();
         const matchesName = doc.name.toLowerCase().includes(query);
@@ -94,52 +87,23 @@ export function Documents() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
-              Knowledge Repository
-            </span>
-            <span className="text-slate-400 text-xs">•</span>
-            <span className="text-xs text-slate-500 font-medium">
-              {currentUser.role === 'Employee' ? 'Authorized Documents Only' : 'All Enterprise Collections'}
-            </span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">
-            {currentUser.role === 'Employee' ? 'Authorized Documents' : 'Document Knowledge Base'}
+          <h2 className="text-xl font-semibold text-[#202123] dark:text-zinc-100">
+            Document Library
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            {currentUser.role === 'Employee'
-              ? 'Displaying company documents you have authorization to query under your Employee clearance.'
-              : 'Manage ingested enterprise files, vector indexing pipelines, and RBAC classifications.'}
+          <p className="text-xs sm:text-sm text-[#6B7280] dark:text-zinc-400 mt-0.5">
+            Upload, preview, and manage your workspace documents.
           </p>
         </div>
 
         {/* Upload Button */}
         <button
           onClick={() => setUploadModalOpen(true)}
-          className="flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-all shadow-xs self-start sm:self-auto cursor-pointer"
+          className="flex items-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors shadow-xs self-start sm:self-auto cursor-pointer"
         >
           <UploadCloud className="w-4 h-4" />
           <span>Upload Document</span>
         </button>
       </div>
-
-      {/* Role-based notice banner for Employee */}
-      {currentUser.role === 'Employee' && (
-        <div className="p-3.5 bg-blue-50/80 border border-blue-200/80 rounded-2xl flex items-center justify-between text-xs text-blue-950">
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0" />
-            <div>
-              <span className="font-bold">Role Filter Active (Employee Clearance):</span>
-              <p className="text-[11px] text-blue-800 mt-0.5">
-                Restricted and Confidential executive files are automatically hidden in accordance with Zero-Trust pre-filtering.
-              </p>
-            </div>
-          </div>
-          <span className="text-[10px] font-semibold bg-white text-blue-700 px-2.5 py-1 rounded-lg border border-blue-200 shrink-0">
-            RBAC Active
-          </span>
-        </div>
-      )}
 
       {/* Upload Dropzone Preview Banner */}
       <div
@@ -215,12 +179,8 @@ export function Documents() {
               <option value="All">All Classifications</option>
               <option value="Public">Public</option>
               <option value="Internal">Internal</option>
-              {currentUser.role !== 'Employee' && (
-                <>
-                  <option value="Confidential">Confidential</option>
-                  {currentUser.role === 'Admin' && <option value="Restricted">Restricted</option>}
-                </>
-              )}
+              <option value="Confidential">Confidential</option>
+              <option value="Restricted">Restricted</option>
             </select>
 
             {/* Status filter */}
@@ -311,15 +271,13 @@ export function Documents() {
                   >
                     <Info className="w-3.5 h-3.5" />
                   </button>
-                  {currentUser.role !== 'Employee' && (
-                    <button
-                      onClick={() => setDeleteDocTarget(doc)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                      title="Delete"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <button
+                    onClick={() => setDeleteDocTarget(doc)}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                    title="Delete"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -404,16 +362,14 @@ export function Documents() {
                           <Info className="w-4 h-4" />
                         </button>
 
-                        {/* Delete (Admin/Manager only) */}
-                        {currentUser.role !== 'Employee' && (
-                          <button
-                            onClick={() => setDeleteDocTarget(doc)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                            title="Delete Document"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
+                        {/* Delete */}
+                        <button
+                          onClick={() => setDeleteDocTarget(doc)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                          title="Delete Document"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </td>
                   </tr>

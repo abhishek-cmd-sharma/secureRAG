@@ -13,6 +13,8 @@ import {
 } from '../services/agentTools.service.js';
 import { analyzeTabularFile } from '../services/dataAnalysis.service.js';
 import { performWebSearch } from '../services/webSearch.service.js';
+import { runDeepResearch } from '../services/deepResearch.service.js';
+import { createDeliverableFile } from '../services/deliverable.service.js';
 import { wrapUntrustedDocumentContent, wrapUntrustedWebContent } from './agentPrompt.js';
 import { createAuditLog } from '../utils/auditService.js';
 
@@ -801,6 +803,135 @@ export const TOOL_DEFINITIONS = {
           }))
         },
         webSources: res.sources
+      };
+    }
+  },
+
+  deep_research: {
+    label: 'Running deep cross-source research',
+    declaration: {
+      name: 'deep_research',
+      description: 'Perform multi-query deep research combining authorized documents and live web search with contradiction detection and source reliability assessment.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          topic: { type: 'STRING', description: 'Complex research topic or claim to verify across sources.' },
+          maxSubQueries: { type: 'NUMBER', description: 'Maximum sub-queries to execute (1-3, default 2).' }
+        },
+        required: ['topic']
+      }
+    },
+    async execute(args, ctx) {
+      const topic = String(args.topic || '').trim();
+      if (!topic) return { success: false, error: 'Research topic is required.' };
+
+      // Gather authorized document passages first (strictly tenant + RBAC scoped)
+      let docPassages = [];
+      let citations = [];
+      try {
+        const docRes = await TOOL_DEFINITIONS.search_all_documents.execute({ query: topic }, ctx);
+        if (docRes?.success) {
+          docPassages = docRes.data?.passages || [];
+          citations = docRes.citations || [];
+        }
+      } catch {
+        // Proceed with web research if doc search fails
+      }
+
+      const res = await runDeepResearch({
+        topic,
+        docPassages,
+        disableWebSearch: Boolean(ctx.disableWebSearch),
+        maxSubQueries: Math.min(Math.max(1, Number(args.maxSubQueries) || 2), 3)
+      });
+
+      if (!res.success) {
+        return { success: false, error: res.error };
+      }
+
+      return {
+        success: true,
+        data: {
+          topic: res.topic,
+          subQueries: res.subQueries,
+          contradictions: res.contradictions,
+          reliabilityCounts: res.reliabilityCounts,
+          report: res.report
+        },
+        citations,
+        webSources: res.webSources
+      };
+    }
+  },
+
+  generate_deliverable: {
+    label: 'Generating downloadable deliverable',
+    declaration: {
+      name: 'generate_deliverable',
+      description: 'Generate a downloadable PDF, DOCX, XLSX, or CSV deliverable file from document analysis, research, notes, or structured data.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          title: { type: 'STRING', description: 'Title for the deliverable file.' },
+          format: { type: 'STRING', description: 'File format: pdf, docx, xlsx, or csv.' },
+          content: { type: 'STRING', description: 'Body text or Markdown content to include in the deliverable.' },
+          documentIds: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Optional authorized document IDs to ground the deliverable if content is omitted.' }
+        },
+        required: ['title', 'format']
+      }
+    },
+    async execute(args, ctx) {
+      const fmt = String(args.format || 'pdf').toLowerCase();
+      if (!['pdf', 'docx', 'xlsx', 'csv'].includes(fmt)) {
+        return { success: false, error: `Unsupported format "${fmt}". Use pdf, docx, xlsx, or csv.` };
+      }
+
+      let bodyContent = String(args.content || '').trim();
+      const citations = [];
+
+      if (!bodyContent) {
+        const targetIds = Array.isArray(args.documentIds) && args.documentIds.length > 0
+          ? args.documentIds
+          : (ctx.activeDocIds || []);
+        const snippets = [];
+        for (const id of targetIds.slice(0, 3)) {
+          const access = await verifyDocumentAccess(id, ctx);
+          if (!access.authorized) {
+            return { success: false, error: access.error };
+          }
+          const chunks = await getDocumentChunks(id, String(ctx.organizationId));
+          const text = chunks.slice(0, 6).map(c => c.text).join('\n\n') || access.doc.summary || access.doc.excerpt || '';
+          snippets.push(`## ${access.doc.title}\n${text}`);
+          if (chunks[0]) {
+            citations.push({
+              documentId: access.doc._id,
+              docName: access.doc.title,
+              page: chunks[0].page || 1,
+              excerpt: chunks[0].text.slice(0, 220),
+              matchScore: 'Deliverable Source'
+            });
+          }
+        }
+        bodyContent = snippets.join('\n\n') || `Deliverable: ${args.title || 'Report'}`;
+      }
+
+      const deliverable = await createDeliverableFile({
+        userId: ctx.userId,
+        organizationId: ctx.organizationId,
+        conversationId: ctx.conversationId || null,
+        title: args.title || 'SecureRAG Deliverable',
+        format: fmt,
+        content: bodyContent
+      });
+
+      return {
+        success: true,
+        data: {
+          deliverable,
+          markdown: `Generated downloadable **${fmt.toUpperCase()}** deliverable: **${deliverable.fileName}** (${deliverable.sizeBytes} bytes).`
+        },
+        citations,
+        deliverables: [deliverable]
       };
     }
   }

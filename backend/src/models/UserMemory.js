@@ -29,6 +29,27 @@ const userMemorySchema = new mongoose.Schema(
       enum: ['preference', 'project', 'workflow', 'custom'],
       default: 'preference'
     },
+    projectKey: {
+      type: String,
+      trim: true,
+      maxlength: [80, 'Project key cannot exceed 80 characters'],
+      default: ''
+    },
+    tags: [
+      {
+        type: String,
+        trim: true,
+        maxlength: 40
+      }
+    ],
+    expiresAt: {
+      type: Date,
+      default: null
+    },
+    lastUsedAt: {
+      type: Date,
+      default: null
+    },
     source: {
       type: String,
       enum: ['user', 'agent'],

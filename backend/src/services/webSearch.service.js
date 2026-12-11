@@ -80,6 +80,23 @@ function classifySourceType(url, title = '') {
   return 'web';
 }
 
+export function assessSourceReliability(url, title = '') {
+  const type = classifySourceType(url, title);
+  if (type === 'official') {
+    return { tier: 'high', sourceType: 'official', reason: 'Official documentation or authoritative domain (.gov/.edu/vendor docs)' };
+  }
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (/\b(wikipedia\.org|arxiv\.org|ieee\.org|acm\.org|nature\.com|sciencedirect\.com|reuters\.com|apnews\.com|bbc\.)/.test(host)) {
+      return { tier: 'medium', sourceType: 'web', reason: 'Established reference or peer-reviewed/major publication' };
+    }
+    if (/\b(medium\.com|reddit\.com|quora\.com|blogspot\.|wordpress\.)/.test(host)) {
+      return { tier: 'low', sourceType: 'web', reason: 'Community/blog source; cross-verify with primary documentation' };
+    }
+  } catch {}
+  return { tier: 'medium', sourceType: 'web', reason: 'General web source' };
+}
+
 function extractDomain(url, fallbackTitle = '') {
   try {
     const host = new URL(url).hostname.replace(/^www\./, '');
@@ -169,13 +186,15 @@ Provide a concise, factual summary of the findings based on the search results, 
       seenUrls.add(url);
 
       const title = sanitizeWebSnippet(web?.title || extractDomain(url), 140);
+      const reliability = assessSourceReliability(url, title);
       sources.push({
         title,
         url,
         domain: extractDomain(url, title),
         snippet: chunkSnippets.get(idx) || '',
         publishedDate: null, // Only set if verified; never fabricated
-        sourceType: classifySourceType(url, title)
+        sourceType: reliability.sourceType,
+        reliability: reliability.tier
       });
     });
 
@@ -189,9 +208,14 @@ Provide a concise, factual summary of the findings based on the search results, 
       searchQueriesExecuted: grounding?.webSearchQueries || [cleanQuery]
     };
   } catch (err) {
+    const rawMsg = String(err?.message || 'Unknown error');
+    const isQuota = err?.status === 429 || /RESOURCE_EXHAUSTED|exceeded your current quota/i.test(rawMsg);
     return {
       success: false,
-      error: `Live web search failed: ${err.message}`,
+      errorCode: isQuota ? 'QUOTA_EXCEEDED' : 'SEARCH_FAILED',
+      error: isQuota
+        ? 'Live web search quota/billing exhausted (429 RESOURCE_EXHAUSTED). Google Search Grounding requires active Gemini API quota/billing.'
+        : `Live web search failed: ${rawMsg}`,
       sources: []
     };
   }

@@ -22,11 +22,6 @@ import {
 export function UsersPage() {
   const { users, deleteUser, toggleUserStatus, currentUser } = useApp();
 
-  // If user is Employee, RBAC blocks access
-  if (currentUser.role === 'Employee') {
-    return <AccessDenied requiredRole="Admin" />;
-  }
-
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRole, setSelectedRole] = useState('All');
   const [selectedStatus, setSelectedStatus] = useState('All');
@@ -57,6 +52,11 @@ export function UsersPage() {
       return true;
     });
   }, [users, searchTerm, selectedRole, selectedStatus]);
+
+  // If user is Employee, RBAC blocks access
+  if (currentUser.role === 'Employee') {
+    return <AccessDenied requiredRole="Admin" />;
+  }
 
   return (
     <div className="space-y-6">

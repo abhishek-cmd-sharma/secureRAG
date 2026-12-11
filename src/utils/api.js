@@ -182,6 +182,34 @@ class ApiClient {
     });
   }
 
+  async approveAgentTask(taskId, conversationId, approved = true) {
+    return this.request(`/agent/tasks/${encodeURIComponent(taskId)}/approve`, {
+      method: 'POST',
+      body: { conversationId, approved }
+    });
+  }
+
+  async downloadDeliverable(deliverableId, fileName = 'deliverable') {
+    const token = this.getToken();
+    const res = await fetch(`${this.baseUrl}/agent/deliverables/${encodeURIComponent(deliverableId)}/download`, {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include'
+    });
+    if (!res.ok) {
+      throw new Error(`Download failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
   // User-controlled AI Memory endpoints
   async getMemories() {
     return this.request('/agent/memories');

@@ -46,6 +46,15 @@ export function errorHandler(err, req, res, next) {
     });
   }
 
+  // Multer file upload errors
+  if (err.name === 'MulterError') {
+    const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    return res.status(status).json({
+      success: false,
+      message: err.message || 'File upload validation error.'
+    });
+  }
+
   const statusCode = err.statusCode || 500;
   // Sanitize message in production to prevent leaking sensitive internals or database strings
   const message = (statusCode >= 500 && process.env.NODE_ENV === 'production')

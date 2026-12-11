@@ -26,16 +26,62 @@ export function containsSensitiveData(text) {
   return SENSITIVE_MEMORY_PATTERNS.some(pat => pat.test(text));
 }
 
+function scoreMemoryRelevance(mem, query = '', projectKey = '') {
+  let score = 1;
+  const qTokens = String(query || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(t => t.length >= 3);
+
+  const haystack = `${mem.title || ''} ${mem.content || ''} ${(mem.tags || []).join(' ')} ${mem.projectKey || ''}`.toLowerCase();
+  for (const tok of qTokens) {
+    if (haystack.includes(tok)) score += 2;
+  }
+
+  if (projectKey && mem.projectKey && mem.projectKey.toLowerCase() === String(projectKey).trim().toLowerCase()) {
+    score += 5;
+  }
+
+  // Slight recency boost
+  const ageDays = mem.updatedAt ? (Date.now() - new Date(mem.updatedAt).getTime()) / (1000 * 60 * 60 * 24) : 30;
+  score += Math.max(0, 1 - ageDays / 60);
+  return score;
+}
+
 /**
- * Retrieves active saved memories for prompt injection ONLY when memoryEnabled is true.
+ * Retrieves active, non-expired saved memories ranked by relevance to the current query/project.
+ * Returns [] immediately when memoryEnabled is false.
  */
-export async function getActiveUserMemories({ userId, organizationId, memoryEnabled = true }) {
+export async function getActiveUserMemories({
+  userId,
+  organizationId,
+  memoryEnabled = true,
+  query = '',
+  projectKey = '',
+  limit = 10
+}) {
   if (!memoryEnabled) return [];
-  const memories = await UserMemory.find({ userId, organizationId })
+  const now = new Date();
+  const memories = await UserMemory.find({
+    userId,
+    organizationId,
+    $or: [{ expiresAt: null }, { expiresAt: { $exists: false } }, { expiresAt: { $gt: now } }]
+  })
     .sort({ updatedAt: -1 })
-    .limit(10)
+    .limit(30)
     .lean();
-  return memories;
+
+  const ranked = memories
+    .map(m => ({ ...m, _relevanceScore: scoreMemoryRelevance(m, query, projectKey) }))
+    .sort((a, b) => b._relevanceScore - a._relevanceScore)
+    .slice(0, limit);
+
+  const usedIds = ranked.map(m => m._id).filter(Boolean);
+  if (usedIds.length > 0) {
+    UserMemory.updateMany({ _id: { $in: usedIds }, userId, organizationId }, { lastUsedAt: now }).catch(() => {});
+  }
+
+  return ranked;
 }
 
 export async function listUserMemoriesForManagement({ userId, organizationId }) {
@@ -51,6 +97,10 @@ export async function listUserMemoriesForManagement({ userId, organizationId }) 
       title: m.title,
       content: m.content,
       category: m.category,
+      projectKey: m.projectKey || '',
+      tags: m.tags || [],
+      expiresAt: m.expiresAt || null,
+      lastUsedAt: m.lastUsedAt || null,
       source: m.source,
       createdAt: m.createdAt,
       updatedAt: m.updatedAt
@@ -72,7 +122,18 @@ export async function setUserMemoryEnabled({ userId, organizationId, enabled }) 
   return { memoryEnabled: Boolean(user.memoryEnabled) };
 }
 
-export async function createUserMemory({ userId, organizationId, title, content, category = 'preference', source = 'user' }) {
+export async function createUserMemory({
+  userId,
+  organizationId,
+  title,
+  content,
+  category = 'preference',
+  projectKey = '',
+  tags = [],
+  expiresAt = null,
+  resolveConflict = true,
+  source = 'user'
+}) {
   const user = await User.findOne({ _id: userId, organizationId }, 'memoryEnabled').lean();
   if (user && user.memoryEnabled === false) {
     const err = new Error('Memory is currently disabled. Enable AI memory in Settings to save new memories.');
@@ -82,16 +143,61 @@ export async function createUserMemory({ userId, organizationId, title, content,
 
   const cleanTitle = (title || '').trim();
   const cleanContent = (content || '').trim();
+  const cleanProjectKey = String(projectKey || '').trim().slice(0, 80);
+  const cleanTags = Array.isArray(tags)
+    ? tags.map(t => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 10)
+    : [];
+  const parsedExpiry = expiresAt ? new Date(expiresAt) : null;
+  const validExpiry = parsedExpiry && !Number.isNaN(parsedExpiry.getTime()) ? parsedExpiry : null;
+
   if (!cleanTitle || !cleanContent) {
     const err = new Error('Both memory title and content are required.');
     err.statusCode = 400;
     throw err;
   }
 
-  if (containsSensitiveData(cleanTitle) || containsSensitiveData(cleanContent)) {
+  if (containsSensitiveData(cleanTitle) || containsSensitiveData(cleanContent) || containsSensitiveData(cleanProjectKey)) {
     const err = new Error('Privacy Policy: Cannot store passwords, API keys, secrets, or sensitive personal/financial/medical information in AI memory.');
     err.statusCode = 400;
     throw err;
+  }
+
+  const safeCategory = ['preference', 'project', 'workflow', 'custom'].includes(category) ? category : 'custom';
+
+  // Conflict resolution: if an active memory with the same title (case-insensitive) & projectKey exists, update/supersede it
+  const escapedTitle = cleanTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const existingConflict = await UserMemory.findOne({
+    userId,
+    organizationId,
+    title: new RegExp(`^${escapedTitle}$`, 'i'),
+    projectKey: cleanProjectKey
+  });
+
+  if (existingConflict) {
+    if (!resolveConflict) {
+      const err = new Error(`Memory conflict: An entry titled "${existingConflict.title}" already exists.`);
+      err.statusCode = 409;
+      throw err;
+    }
+    existingConflict.content = cleanContent;
+    existingConflict.category = safeCategory;
+    existingConflict.tags = cleanTags;
+    existingConflict.expiresAt = validExpiry;
+    existingConflict.source = source === 'agent' ? 'agent' : 'user';
+    await existingConflict.save();
+    return {
+      id: String(existingConflict._id),
+      title: existingConflict.title,
+      content: existingConflict.content,
+      category: existingConflict.category,
+      projectKey: existingConflict.projectKey || '',
+      tags: existingConflict.tags || [],
+      expiresAt: existingConflict.expiresAt || null,
+      conflictResolved: true,
+      source: existingConflict.source,
+      createdAt: existingConflict.createdAt,
+      updatedAt: existingConflict.updatedAt
+    };
   }
 
   const mem = await UserMemory.create({
@@ -99,7 +205,10 @@ export async function createUserMemory({ userId, organizationId, title, content,
     organizationId,
     title: cleanTitle,
     content: cleanContent,
-    category: ['preference', 'project', 'workflow', 'custom'].includes(category) ? category : 'custom',
+    category: safeCategory,
+    projectKey: cleanProjectKey,
+    tags: cleanTags,
+    expiresAt: validExpiry,
     source: source === 'agent' ? 'agent' : 'user'
   });
 
@@ -108,6 +217,10 @@ export async function createUserMemory({ userId, organizationId, title, content,
     title: mem.title,
     content: mem.content,
     category: mem.category,
+    projectKey: mem.projectKey || '',
+    tags: mem.tags || [],
+    expiresAt: mem.expiresAt || null,
+    conflictResolved: false,
     source: mem.source,
     createdAt: mem.createdAt,
     updatedAt: mem.updatedAt
@@ -239,6 +352,7 @@ export async function saveConversationTurn({
   assistantMessage,
   citations = [],
   webSources = [],
+  deliverables = [],
   toolSteps = [],
   taskPlan = null,
   contextUsed = null,
@@ -276,6 +390,7 @@ export async function saveConversationTurn({
     text: assistantMessage,
     citations,
     webSources,
+    deliverables,
     toolSteps,
     taskPlan,
     contextUsed,

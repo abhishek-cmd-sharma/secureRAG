@@ -73,7 +73,7 @@ export function CitationDrawer({ isOpen, onClose, citation, onPreviewDocument })
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>Grounded Context: Verified against indexed document repository</span>
           </div>
-          <span className="font-bold text-emerald-700">RBAC Verified</span>
+          <span className="font-bold text-emerald-700">Verified</span>
         </div>
 
         <div className="pt-2 flex justify-end">

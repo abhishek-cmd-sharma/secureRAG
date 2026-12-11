@@ -3,12 +3,9 @@ import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { Login } from './pages/Login';
-import { Dashboard } from './pages/Dashboard';
+import { Signup } from './pages/Signup';
 import { Chat } from './pages/Chat';
 import { Documents } from './pages/Documents';
-import { UsersPage } from './pages/Users';
-import { Organizations } from './pages/Organizations';
-import { AuditLogs } from './pages/AuditLogs';
 import { Settings } from './pages/Settings';
 
 export default function App() {
@@ -16,23 +13,20 @@ export default function App() {
     <AppProvider>
       <HashRouter>
         <Routes>
-          {/* Public Authentication Route */}
+          {/* Public Authentication Routes */}
           <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
 
-          {/* Protected Application Workspace */}
+          {/* Protected Chatbot Workspace */}
           <Route path="/" element={<AppLayout />}>
-            <Route index element={<Navigate to="/dashboard" replace />} />
-            <Route path="dashboard" element={<Dashboard />} />
+            <Route index element={<Navigate to="/chat" replace />} />
             <Route path="chat" element={<Chat />} />
             <Route path="documents" element={<Documents />} />
-            <Route path="users" element={<UsersPage />} />
-            <Route path="organizations" element={<Organizations />} />
-            <Route path="audit-logs" element={<AuditLogs />} />
             <Route path="settings" element={<Settings />} />
           </Route>
 
           {/* Catch-all */}
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>
       </HashRouter>
     </AppProvider>

@@ -2,8 +2,10 @@ import {
   processAgentRequest,
   getTaskStatusForUser,
   cancelTaskForUser,
-  retryAgentTask
+  retryAgentTask,
+  approveAgentTask
 } from '../agent/agent.service.js';
+import { getDeliverableForDownload } from '../services/deliverable.service.js';
 import { getGeminiFunctionDeclarations } from '../agent/toolRegistry.js';
 import {
   listUserMemoriesForManagement,
@@ -102,13 +104,17 @@ export async function updateMemorySettings(req, res, next) {
 export async function createMemory(req, res, next) {
   try {
     const userOrgId = req.user.organizationId?._id || req.user.organizationId;
-    const { title, content, category } = req.body;
+    const { title, content, category, projectKey, tags, expiresAt, resolveConflict } = req.body;
     const mem = await createUserMemory({
       userId: req.user._id,
       organizationId: userOrgId,
       title,
       content,
       category,
+      projectKey,
+      tags,
+      expiresAt,
+      resolveConflict: resolveConflict !== false,
       source: 'user'
     });
 
@@ -254,6 +260,51 @@ export async function retryTask(req, res, next) {
       taskId
     });
     res.json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function approveTask(req, res, next) {
+  try {
+    const { taskId } = req.params;
+    const { conversationId, approved = true } = req.body;
+    const result = await approveAgentTask({
+      req,
+      user: req.user,
+      conversationId,
+      taskId,
+      approved: Boolean(approved)
+    });
+    res.json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function downloadDeliverable(req, res, next) {
+  try {
+    const userOrgId = req.user.organizationId?._id || req.user.organizationId;
+    const { id } = req.params;
+    const doc = await getDeliverableForDownload({
+      deliverableId: id,
+      userId: req.user._id,
+      organizationId: userOrgId
+    });
+
+    await createAuditLog({
+      req,
+      action: 'DELIVERABLE_DOWNLOADED',
+      resourceType: 'DOCUMENT',
+      resourceId: String(doc._id),
+      resourceName: doc.fileName,
+      result: 'allowed',
+      details: `User downloaded generated ${doc.format.toUpperCase()} deliverable.`
+    });
+
+    res.setHeader('Content-Type', doc.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${doc.fileName.replace(/"/g, '')}"`);
+    res.sendFile(doc.resolvedPath);
   } catch (err) {
     next(err);
   }

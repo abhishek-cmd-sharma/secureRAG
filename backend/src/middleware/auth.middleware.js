@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { User } from '../models/User.js';
+import { getJwtSecret } from '../config/security.js';
 
 export async function authenticate(req, res, next) {
   try {
@@ -22,7 +23,7 @@ export async function authenticate(req, res, next) {
       });
     }
 
-    const secret = process.env.JWT_SECRET || 'securerag_jwt_super_secret_enterprise_token_key_2026_xyz!@#';
+    const secret = getJwtSecret();
     let decoded;
     try {
       decoded = jwt.verify(token, secret);

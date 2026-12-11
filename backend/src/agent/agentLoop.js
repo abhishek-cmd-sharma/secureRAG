@@ -115,6 +115,7 @@ export async function runAgentLoop({
   const toolSteps = [];
   const collectedCitations = [];
   const collectedWebSources = [];
+  const collectedDeliverables = [];
   let toolCallCount = 0;
 
   try {
@@ -150,6 +151,7 @@ export async function runAgentLoop({
           answer: finalAnswer || 'I was unable to generate a complete response. Please try rephrasing your request.',
           citations: deduplicateCitations(collectedCitations),
           webSources: deduplicateWebSources(collectedWebSources),
+          deliverables: collectedDeliverables,
           toolSteps,
           isDenied: false,
           model: GEMINI_MODEL
@@ -201,6 +203,9 @@ export async function runAgentLoop({
         }
         if (Array.isArray(result.webSources)) {
           collectedWebSources.push(...result.webSources);
+        }
+        if (Array.isArray(result.deliverables)) {
+          collectedDeliverables.push(...result.deliverables);
         }
 
         responseParts.push({

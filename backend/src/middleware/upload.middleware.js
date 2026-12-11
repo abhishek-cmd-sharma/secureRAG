@@ -50,14 +50,15 @@ const fileFilter = (_req, file, cb) => {
   const mime = (file.mimetype || '').toLowerCase();
 
   if (!SUPPORTED_EXTENSIONS.has(ext)) {
-    return cb(
-      new Error(`Unsupported file extension "${ext || 'none'}". Supported formats: PDF, DOCX, TXT, MD, CSV, XLSX, PPTX, PNG, JPG, JPEG.`),
-      false
-    );
+    const err = new Error(`Unsupported file extension "${ext || 'none'}". Supported formats: PDF, DOCX, TXT, MD, CSV, XLSX, PPTX, PNG, JPG, JPEG.`);
+    err.statusCode = 400;
+    return cb(err, false);
   }
 
   if (mime && !ALLOWED_MIME_TYPES.has(mime)) {
-    return cb(new Error(`Unsupported MIME type "${mime}".`), false);
+    const err = new Error(`Unsupported MIME type "${mime}".`);
+    err.statusCode = 400;
+    return cb(err, false);
   }
 
   cb(null, true);

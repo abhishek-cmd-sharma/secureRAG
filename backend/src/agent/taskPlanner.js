@@ -128,7 +128,9 @@ export function validateTaskPlan(rawPlan, options = {}) {
       status,
       resultSummary: raw.resultSummary ? String(raw.resultSummary).slice(0, 500) : '',
       error: raw.error ? String(raw.error).slice(0, 300) : '',
-      attempts: Number(raw.attempts) || 0
+      attempts: Number(raw.attempts) || 0,
+      requiresApproval: Boolean(raw.requiresApproval),
+      approved: Boolean(raw.approved)
     };
 
     stepMap.set(stepId, step);
@@ -218,6 +220,7 @@ export function buildDeterministicPlan({
   const wantsExtract = /\b(extract|pull out|list all)\b/i.test(lower);
   const wantsSummarize = /\b(summariz|summary|overview|key points|tl;?dr)\b/i.test(lower);
   const wantsCompare = /\b(compar|contrast|differences? between|versus|\bvs\b)\b/i.test(lower) && docIdsForMulti.length >= 2 && !/\b(online|web|official)\b/i.test(lower);
+  const wantsDeepResearch = /\b(deep[_\s]research|contradictions?|cross[- ]source|verify claims)\b/i.test(lower);
   const wantsWeb = !disableWebSearch && /\b(web|online|official documentation|latest|current version|internet|recent sources)\b/i.test(lower);
   const wantsSearch = /\b(search|find|verify|check|according to|policies|requirements|what does)\b/i.test(lower);
   const wantsNotes = /\b(exam notes|study notes|revision notes|study guide)\b/i.test(lower);
@@ -226,7 +229,17 @@ export function buildDeterministicPlan({
 
   let gatheringStepId = null;
 
-  if (wantsCompare) {
+  if (wantsDeepResearch) {
+    const id = nextId();
+    steps.push({
+      stepId: id,
+      description: 'Run multi-query deep research across documents and web sources',
+      tool: 'deep_research',
+      args: { topic: text.slice(0, 250), maxSubQueries: 2 },
+      dependencies: []
+    });
+    gatheringStepId = id;
+  } else if (wantsCompare) {
     const id = nextId();
     steps.push({
       stepId: id,

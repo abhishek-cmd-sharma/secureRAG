@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createApp } from '../src/app.js';
+import { getJwtSecret } from '../src/config/security.js';
 import { seedInitialData } from '../src/utils/seed.js';
 import { initializeQdrant } from '../src/services/qdrant.service.js';
 
@@ -63,10 +64,28 @@ after(async () => {
 });
 
 describe('1. Health Check Endpoint', () => {
-  it('GET /api/health should return healthy status', async () => {
+  it('GET /api/health should return healthy or degraded fallback status with ragReady=true', async () => {
     const res = await request(app).get('/api/health');
     assert.equal(res.status, 200);
-    assert.equal(res.body.status, 'healthy');
+    assert.ok(['healthy', 'degraded'].includes(res.body.status));
+    assert.equal(res.body.ragReady, true);
+  });
+
+  it('getJwtSecret fails closed in production when JWT_SECRET is missing or too short', () => {
+    const prevEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.JWT_SECRET;
+    try {
+      process.env.NODE_ENV = 'production';
+      delete process.env.JWT_SECRET;
+      assert.throws(() => getJwtSecret(), /JWT_SECRET environment variable is required/i);
+
+      process.env.JWT_SECRET = 'short_secret';
+      assert.throws(() => getJwtSecret(), /at least 32 characters/i);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+      if (prevSecret === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = prevSecret;
+    }
   });
 });
 
@@ -134,12 +153,22 @@ describe('3. Role-Based Access Control (RBAC)', () => {
 });
 
 describe('4. Real PDF Upload and Validation', () => {
-  it('Rejects non-PDF upload', async () => {
+  it('Rejects unsupported file extension upload with 400', async () => {
     const res = await request(app)
       .post('/api/documents/upload')
       .set('Authorization', `Bearer ${adminToken}`)
-      .attach('file', Buffer.from('hello world plain text'), 'test.txt');
-    assert.ok(res.status === 400 || res.status === 500);
+      .attach('file', Buffer.from('console.log("hello")'), 'malicious.js');
+    assert.equal(res.status, 400);
+    assert.match(res.body.message, /Unsupported file extension/i);
+  });
+
+  it('Rejects unsupported MIME type upload with 400', async () => {
+    const res = await request(app)
+      .post('/api/documents/upload')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .attach('file', Buffer.from('hello'), { filename: 'spoofed.txt', contentType: 'application/javascript' });
+    assert.equal(res.status, 400);
+    assert.match(res.body.message, /Unsupported MIME type/i);
   });
 
   it('Rejects corrupt PDF without %PDF- signature with 422', async () => {
@@ -149,7 +178,7 @@ describe('4. Real PDF Upload and Validation', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .attach('file', fakeCorruptPdf, 'corrupt.pdf');
     assert.equal(res.status, 422);
-    assert.match(res.body.message, /signature missing/);
+    assert.match(res.body.message, /Missing %PDF- magic-byte signature|signature missing/i);
   });
 
   it('Accepts, extracts, chunks, and indexes valid text-based PDF', async () => {

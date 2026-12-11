@@ -23,11 +23,6 @@ import {
 export function Organizations() {
   const { organizations, addOrganization, currentUser, addToast } = useApp();
 
-  // If user is Employee, RBAC blocks access
-  if (currentUser.role === 'Employee') {
-    return <AccessDenied requiredRole="Admin" />;
-  }
-
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All');
 
@@ -57,6 +52,11 @@ export function Organizations() {
       return true;
     });
   }, [organizations, searchTerm, selectedStatus]);
+
+  // If user is Employee, RBAC blocks access
+  if (currentUser.role === 'Employee') {
+    return <AccessDenied requiredRole="Admin" />;
+  }
 
   const handleCreateOrg = (e) => {
     e.preventDefault();

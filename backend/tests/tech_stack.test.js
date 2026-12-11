@@ -255,19 +255,18 @@ describe('Tech Stack Retrieval & Answer Generation Benchmark Suite', () => {
   });
 
   it('6. Unauthorized documents and tenants are strictly rejected', async () => {
-    // 1. Employee querying Restricted document directly
-    const restrictedDoc = await Document.findOne({ accessLevel: 'Restricted' });
-    if (restrictedDoc) {
-      const resDenied = await request(app)
-        .post('/api/chat/ask')
-        .set('Authorization', `Bearer ${employeeToken}`)
-        .send({
-          question: 'What is the technology stack?',
-          documentId: String(restrictedDoc._id)
-        });
+    // 1. Employee querying Restricted document in their own org directly -> 403 Forbidden
+    const restrictedDoc = await Document.findOne({ organizationId: testOrgId, accessLevel: 'Restricted' });
+    assert.ok(restrictedDoc, 'Expected a Restricted document in testOrgId');
+    const resDenied = await request(app)
+      .post('/api/chat/ask')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .send({
+        question: 'What is the technology stack?',
+        documentId: String(restrictedDoc._id)
+      });
 
-      assert.equal(resDenied.status, 403, 'Employee must receive 403 Forbidden on Restricted doc');
-    }
+    assert.equal(resDenied.status, 403, 'Employee must receive 403 Forbidden on Restricted doc');
 
     // 2. Querying document from invalid/non-existent tenant
     const resNotFound = await request(app)

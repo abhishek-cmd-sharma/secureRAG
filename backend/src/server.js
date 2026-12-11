@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { connectDB, closeDB } from './config/db.js';
+import { validateProductionSecurityConfig } from './config/security.js';
 import { createApp } from './app.js';
 import { seedInitialData } from './utils/seed.js';
 import { initializeQdrant } from './services/qdrant.service.js';
@@ -11,6 +12,9 @@ const PORT = process.env.PORT || 5000;
 
 async function startServer() {
   try {
+    // 0. Fail closed in production if mandatory security config is missing
+    validateProductionSecurityConfig();
+
     // 1. Establish database connection
     await connectDB();
 

@@ -38,7 +38,8 @@ const webSourceSchema = new mongoose.Schema(
     domain: { type: String, default: '' },
     snippet: { type: String, default: '' },
     publishedDate: { type: String, default: null },
-    sourceType: { type: String, enum: ['official', 'web'], default: 'web' }
+    sourceType: { type: String, enum: ['official', 'web'], default: 'web' },
+    reliability: { type: String, enum: ['high', 'medium', 'low'], default: 'medium' }
   },
   { _id: false }
 );
@@ -57,7 +58,9 @@ const taskStepSchema = new mongoose.Schema(
     },
     resultSummary: { type: String, default: '' },
     error: { type: String, default: '' },
-    attempts: { type: Number, default: 0 }
+    attempts: { type: Number, default: 0 },
+    requiresApproval: { type: Boolean, default: false },
+    approved: { type: Boolean, default: false }
   },
   { _id: false }
 );
@@ -68,12 +71,26 @@ const taskPlanSchema = new mongoose.Schema(
     goal: { type: String, default: '' },
     status: {
       type: String,
-      enum: ['queued', 'pending', 'running', 'completed', 'partial', 'failed', 'cancelled'],
+      enum: ['queued', 'pending', 'running', 'awaiting_approval', 'completed', 'partial', 'failed', 'cancelled'],
       default: 'pending'
     },
     progressMessage: { type: String, default: '' },
     stopReason: { type: String, default: '' },
+    verification: { type: mongoose.Schema.Types.Mixed, default: null },
     steps: [taskStepSchema]
+  },
+  { _id: false }
+);
+
+const deliverableSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    title: { type: String, required: true },
+    format: { type: String, enum: ['pdf', 'docx', 'xlsx', 'csv'], required: true },
+    fileName: { type: String, required: true },
+    mimeType: { type: String, default: '' },
+    sizeBytes: { type: Number, default: 0 },
+    downloadUrl: { type: String, required: true }
   },
   { _id: false }
 );
@@ -92,6 +109,7 @@ const messageSchema = new mongoose.Schema(
     },
     citations: [citationSchema],
     webSources: [webSourceSchema],
+    deliverables: [deliverableSchema],
     toolSteps: [
       {
         tool: String,
