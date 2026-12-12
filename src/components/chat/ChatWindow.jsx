@@ -7,6 +7,7 @@ import { ChatHeader } from './ChatHeader';
 import { WelcomeScreen } from './WelcomeScreen';
 import { MessageList } from './MessageList';
 import { ChatInput } from './ChatInput';
+import { AstrixConversationBackground } from './AstrixConversationBackground';
 
 export function ChatWindow() {
   const outletCtx = useOutletContext() || {};
@@ -52,6 +53,13 @@ export function ChatWindow() {
     }
     return null;
   }, [messages]);
+
+  // Real-time orb state driven strictly by actual app state
+  const orbState = (isAiTyping || Boolean(activeTask))
+    ? 'thinking'
+    : inputMessage.trim().length > 0
+      ? 'typing'
+      : 'idle';
 
   useEffect(() => {
     if (!isEmpty) {
@@ -159,7 +167,7 @@ export function ChatWindow() {
 
   return (
     <div
-      className="flex-1 flex flex-col h-full min-h-0 bg-[#FFFFFF] dark:bg-zinc-900 relative"
+      className="flex-1 flex flex-col h-full min-h-0 bg-[#F8FAFC] dark:bg-[#0B1020] relative"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragOverChat(true);
@@ -178,7 +186,7 @@ export function ChatWindow() {
       }}
     >
       <ChatHeader
-        title={isEmpty ? 'SecureRAG AI' : activeSession?.title}
+        title={isEmpty ? 'ASTRIX' : activeSession?.title}
         onOpenMobileSidebar={outletCtx.openMobileSidebar}
         onNewChat={createNewSession}
         authorizedDocs={authorizedDocs}
@@ -188,6 +196,8 @@ export function ChatWindow() {
 
       {isEmpty ? (
         <WelcomeScreen
+          userName={currentUser?.name || ''}
+          orbState={orbState}
           inputValue={inputMessage}
           onInputChange={setInputMessage}
           onSend={() => handleSend()}
@@ -201,27 +211,32 @@ export function ChatWindow() {
         />
       ) : (
         <>
-          <div className="flex-1 overflow-y-auto overscroll-contain">
-            <MessageList
-              messages={messages}
-              sessionId={activeSession?.id}
-              isAiTyping={isAiTyping}
-              messagesEndRef={messagesEndRef}
-              onCopy={handleCopy}
-              onRegenerate={(prompt) => handleSend(prompt)}
-              onFeedback={setFeedback}
-              onRetry={handleRetryErrorMsg}
-              onSelectCitation={setActiveCitation}
-              onCancelTask={cancelAgentTask}
-              onRefreshTask={refreshAgentTaskStatus}
-              onRetryTask={retryAgentTask}
-              onApproveTask={approveAgentTask}
-              onToast={addToast}
-            />
+          <div className="relative flex-1 overflow-hidden">
+            {/* Persistent Astrix Orb Background — responds to real idle/typing/thinking states */}
+            <AstrixConversationBackground orbState={orbState} />
+
+            <div className="relative z-10 h-full overflow-y-auto overscroll-contain">
+              <MessageList
+                messages={messages}
+                sessionId={activeSession?.id}
+                isAiTyping={isAiTyping}
+                messagesEndRef={messagesEndRef}
+                onCopy={handleCopy}
+                onRegenerate={(prompt) => handleSend(prompt)}
+                onFeedback={setFeedback}
+                onRetry={handleRetryErrorMsg}
+                onSelectCitation={setActiveCitation}
+                onCancelTask={cancelAgentTask}
+                onRefreshTask={refreshAgentTaskStatus}
+                onRetryTask={retryAgentTask}
+                onApproveTask={approveAgentTask}
+                onToast={addToast}
+              />
+            </div>
           </div>
 
           <div
-            className="shrink-0 px-3 sm:px-6 pt-2 pb-3 bg-[#FFFFFF] dark:bg-zinc-900"
+            className="shrink-0 px-3 sm:px-6 pt-2 pb-3 bg-[#F8FAFC]/90 dark:bg-[#0B1020]/90 backdrop-blur-md"
             style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }}
           >
             <ChatInput

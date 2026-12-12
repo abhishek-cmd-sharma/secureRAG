@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import {
-  Shield,
   Lock,
   Mail,
   Eye,
@@ -10,6 +9,7 @@ import {
   AlertCircle,
   Loader2
 } from 'lucide-react';
+import { AstrixLogo } from '../components/ui/AstrixLogo';
 
 export function Login() {
   const { login, isLoggedIn } = useApp();
@@ -53,32 +53,39 @@ export function Login() {
 
   return (
     <div
-      className="min-h-screen bg-[#FFFFFF] dark:bg-zinc-900 flex flex-col justify-center py-10 px-4 sm:px-6"
+      className="h-[100dvh] w-full overflow-y-auto overscroll-contain bg-[#080B16] text-[#F5F7FF] flex flex-col py-6 px-4 sm:px-6 relative"
       style={{
-        paddingTop: 'max(1.5rem, env(safe-area-inset-top, 0px))',
-        paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom, 0px))'
+        paddingTop: 'max(1.25rem, env(safe-area-inset-top, 0px))',
+        paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom, 0px))'
       }}
     >
-      <div className="sm:mx-auto sm:w-full sm:max-w-[400px] animate-message-in">
+      {/* Aurora ambient light */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-36 left-1/2 -translate-x-1/2 w-[580px] h-[340px] bg-[#4385FF]/18 rounded-full blur-3xl aurora-ambient" />
+        <div className="absolute bottom-0 right-1/4 w-[420px] h-[260px] bg-[#8957FF]/14 rounded-full blur-3xl" />
+        <div className="absolute top-1/3 left-1/6 w-[280px] h-[220px] bg-[#26D9E8]/8 rounded-full blur-3xl" />
+      </div>
+
+      <div className="sm:mx-auto sm:w-full sm:max-w-[400px] my-auto relative z-10 animate-message-in">
         {/* Brand Header */}
-        <div className="text-center mb-7">
-          <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-[#2563EB] text-white shadow-xs mb-4">
-            <Shield className="w-5 h-5" />
+        <div className="text-center mb-5 sm:mb-7">
+          <div className="flex justify-center mb-4">
+            <AstrixLogo size="lg" rounded="rounded-2xl" animated />
           </div>
-          <h1 className="text-2xl font-semibold text-[#202123] dark:text-zinc-100 tracking-tight">
-            Welcome to SecureRAG AI
+          <h1 className="text-2xl font-semibold text-[#F5F7FF] tracking-tight">
+            Welcome back to Astrix.
           </h1>
-          <p className="mt-1.5 text-sm text-[#6B7280] dark:text-zinc-400">
-            Your intelligent workspace for conversations, documents, and research.
+          <p className="mt-1.5 text-sm text-[#9BA8C7]">
+            Your next idea starts here.
           </p>
         </div>
 
         {/* Auth Card */}
-        <div className="bg-[#FFFFFF] dark:bg-zinc-950/60 py-7 px-6 rounded-2xl border border-[#E5E7EB] dark:border-zinc-800 shadow-sm">
+        <div className="bg-[#11182A]/90 backdrop-blur-md py-6 px-5 sm:py-7 sm:px-6 rounded-2xl border border-[rgba(148,163,184,0.14)] shadow-[0_0_40px_rgba(8,11,22,0.7)]">
           {error && (
             <div
               role="alert"
-              className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300"
+              className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-300"
             >
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
@@ -87,11 +94,11 @@ export function Login() {
 
           <form className="space-y-4" onSubmit={handleSubmit} noValidate>
             <div>
-              <label htmlFor="login-email" className="block text-xs font-medium text-[#202123] dark:text-zinc-200 mb-1.5">
+              <label htmlFor="login-email" className="block text-xs font-medium text-[#F8FAFC] mb-1.5">
                 Email
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-[#6B7280] dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Mail className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="login-email"
                   type="email"
@@ -99,17 +106,17 @@ export function Login() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Enter your email"
-                  className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#F7F7F8] dark:bg-zinc-800 border border-[#E5E7EB] dark:border-zinc-700 rounded-xl focus:bg-white dark:focus:bg-zinc-800 focus:outline-none focus:border-[#2563EB] text-[#202123] dark:text-zinc-100 placeholder:text-[#6B7280] dark:placeholder:text-zinc-500 transition-colors"
+                  className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#151D31] border border-[rgba(148,163,184,0.16)] rounded-xl focus:outline-none focus:border-[#4385FF] text-[#F5F7FF] placeholder:text-[#68758F] transition-colors"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="login-password" className="block text-xs font-medium text-[#202123] dark:text-zinc-200 mb-1.5">
+              <label htmlFor="login-password" className="block text-xs font-medium text-[#F8FAFC] mb-1.5">
                 Password
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#6B7280] dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
@@ -117,12 +124,12 @@ export function Login() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full pl-10 pr-10 py-2.5 text-sm bg-[#F7F7F8] dark:bg-zinc-800 border border-[#E5E7EB] dark:border-zinc-700 rounded-xl focus:bg-white dark:focus:bg-zinc-800 focus:outline-none focus:border-[#2563EB] text-[#202123] dark:text-zinc-100 placeholder:text-[#6B7280] dark:placeholder:text-zinc-500 transition-colors"
+                  className="w-full pl-10 pr-10 py-2.5 text-sm bg-[#151D31] border border-[rgba(148,163,184,0.16)] rounded-xl focus:outline-none focus:border-[#4385FF] text-[#F5F7FF] placeholder:text-[#68758F] transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(prev => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#6B7280] dark:text-zinc-400 hover:text-[#202123] dark:hover:text-zinc-200 cursor-pointer"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#94A3B8] hover:text-[#F8FAFC] cursor-pointer"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -133,7 +140,7 @@ export function Login() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] transition-colors disabled:opacity-60 cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#4385FF] to-[#8957FF] hover:brightness-110 shadow-[0_0_20px_rgba(67,133,255,0.28)] transition-all disabled:opacity-60 cursor-pointer"
             >
               {submitting ? (
                 <>
@@ -146,19 +153,19 @@ export function Login() {
             </button>
           </form>
 
-          <p className="mt-5 text-center text-xs text-[#6B7280] dark:text-zinc-400">
+          <p className="mt-5 text-center text-xs text-[#9BA8C7]">
             Don&apos;t have an account?{' '}
             <Link
               to="/signup"
-              className="font-medium text-[#2563EB] hover:text-[#1D4ED8] dark:text-blue-400 dark:hover:text-blue-300"
+              className="font-medium text-[#4385FF] hover:text-[#26D9E8] transition-colors"
             >
               Sign up
             </Link>
           </p>
         </div>
 
-        <p className="mt-6 text-center text-xs text-[#6B7280] dark:text-zinc-500">
-          Secure AI assistance for your everyday work.
+        <p className="mt-6 text-center text-xs text-[#68758F]">
+          Think Beyond. Ask Astrix.
         </p>
       </div>
     </div>

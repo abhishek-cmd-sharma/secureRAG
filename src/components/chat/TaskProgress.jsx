@@ -32,31 +32,33 @@ export function TaskProgress({
 
   const statusBadgeClass =
     taskPlan.status === 'completed'
-      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
       : taskPlan.status === 'partial' || taskPlan.status === 'awaiting_approval'
-        ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300'
+        ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
         : isActive
-          ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800/60 text-[#2563EB] dark:text-blue-300'
-          : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300';
+          ? 'bg-[#4385FF]/10 border-[#26D9E8]/35 text-[#26D9E8]'
+          : taskPlan.status === 'failed' || taskPlan.status === 'cancelled'
+            ? 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
+            : 'bg-slate-500/10 border-slate-500/30 text-[#68758F]';
 
   const renderStepIcon = (status) => {
-    if (status === 'completed') return <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />;
-    if (status === 'running') return <Loader2 className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 animate-spin shrink-0" />;
-    if (status === 'failed') return <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />;
-    if (status === 'skipped') return <SkipForward className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />;
-    return <Clock className="w-3.5 h-3.5 text-[#6B7280] dark:text-zinc-500 shrink-0" />;
+    if (status === 'completed') return <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />;
+    if (status === 'running') return <Loader2 className="w-3.5 h-3.5 text-[#26D9E8] animate-spin shrink-0" />;
+    if (status === 'failed') return <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />;
+    if (status === 'skipped') return <SkipForward className="w-3.5 h-3.5 text-amber-500 shrink-0" />;
+    return <Clock className="w-3.5 h-3.5 text-[#68758F] shrink-0" />;
   };
 
   return (
-    <div className="mb-3.5 rounded-xl border border-[#E5E7EB] dark:border-zinc-800 bg-[#F7F7F8]/80 dark:bg-zinc-900/80 p-3 text-xs">
+    <div className="mb-3.5 rounded-2xl border border-slate-200 dark:border-[rgba(148,163,184,0.14)] bg-[#FFFFFF] dark:bg-[#11182A] p-3.5 text-xs">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setExpanded(prev => !prev)}
-          className="flex items-center gap-2 font-medium text-[#202123] dark:text-zinc-100 cursor-pointer"
+          className="flex items-center gap-2 font-medium text-[#0F172A] dark:text-[#F5F7FF] cursor-pointer"
         >
-          <ListChecks className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" />
+          <ListChecks className="w-4 h-4 text-[#4385FF] dark:text-[#26D9E8] shrink-0" />
           <span>{taskPlan.goal ? taskPlan.goal : 'Task Execution Plan'}</span>
           {steps.length > 0 && (
             <span className="text-[11px] text-[#6B7280] dark:text-zinc-400 font-normal">
@@ -123,7 +125,7 @@ export function TaskProgress({
           {steps.map((step) => (
             <div
               key={step.stepId}
-              className="flex items-start justify-between gap-2.5 rounded-lg bg-white dark:bg-zinc-950/60 border border-[#E5E7EB] dark:border-zinc-800 px-2.5 py-2"
+              className="flex items-start justify-between gap-2.5 rounded-xl bg-slate-50 dark:bg-[#151C2F] border border-slate-200/80 dark:border-slate-800 px-3 py-2"
             >
               <div className="flex items-start gap-2 min-w-0">
                 <div className="mt-0.5">{renderStepIcon(step.status)}</div>

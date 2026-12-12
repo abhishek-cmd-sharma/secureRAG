@@ -6,6 +6,8 @@ import { Login } from './pages/Login';
 import { Signup } from './pages/Signup';
 import { Chat } from './pages/Chat';
 import { Documents } from './pages/Documents';
+import { Memory } from './pages/Memory';
+import { Tasks } from './pages/Tasks';
 import { Settings } from './pages/Settings';
 
 export default function App() {
@@ -22,6 +24,8 @@ export default function App() {
             <Route index element={<Navigate to="/chat" replace />} />
             <Route path="chat" element={<Chat />} />
             <Route path="documents" element={<Documents />} />
+            <Route path="memory" element={<Memory />} />
+            <Route path="tasks" element={<Tasks />} />
             <Route path="settings" element={<Settings />} />
           </Route>
 

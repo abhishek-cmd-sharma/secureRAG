@@ -1,26 +1,32 @@
-/* SecureRAG AI Chatbot Design System */
+/* ASTRIX AI — Aurora Intelligence Design System */
 :root {
-  --chat-bg: #FFFFFF;
-  --chat-sidebar-bg: #F7F7F8;
-  --chat-surface: #F4F4F5;
-  --chat-surface-hover: #ECECEE;
-  --chat-text-primary: #202123;
-  --chat-text-secondary: #6B7280;
-  --chat-border: #E5E7EB;
-  --chat-accent: #2563EB;
-  --chat-accent-hover: #1D4ED8;
+  --astrix-bg: #F8FAFC;
+  --astrix-sidebar: #FFFFFF;
+  --astrix-chat: #F8FAFC;
+  --astrix-surface: #FFFFFF;
+  --astrix-surface-2: #F1F5F9;
+  --astrix-text: #0F172A;
+  --astrix-secondary: #475569;
+  --astrix-muted: #64748B;
+  --astrix-border: #E2E8F0;
+  --astrix-accent: #4385FF;
+  --astrix-violet: #8957FF;
+  --astrix-cyan: #26D9E8;
 }
 
 html.dark {
-  --chat-bg: #18181B;
-  --chat-sidebar-bg: #111113;
-  --chat-surface: #27272A;
-  --chat-surface-hover: #3F3F46;
-  --chat-text-primary: #F4F4F5;
-  --chat-text-secondary: #A1A1AA;
-  --chat-border: #27272A;
-  --chat-accent: #3B82F6;
-  --chat-accent-hover: #2563EB;
+  --astrix-bg: #080B16;
+  --astrix-sidebar: #0B1020;
+  --astrix-chat: #0D1220;
+  --astrix-surface: #11182A;
+  --astrix-surface-2: #151D31;
+  --astrix-text: #F5F7FF;
+  --astrix-secondary: #9BA8C7;
+  --astrix-muted: #68758F;
+  --astrix-border: rgba(148, 163, 184, 0.14);
+  --astrix-accent: #4385FF;
+  --astrix-violet: #8957FF;
+  --astrix-cyan: #26D9E8;
 }
 
 /* Subtle scrollbars */
@@ -32,11 +38,11 @@ html.dark {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(156, 163, 175, 0.45);
+  background: rgba(148, 163, 184, 0.25);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(107, 114, 128, 0.7);
+  background: rgba(148, 163, 184, 0.45);
 }
 
 /* Message entrance animation */
@@ -52,7 +58,128 @@ html.dark {
 }
 
 .animate-message-in {
-  animation: messageFadeSlide 0.2s ease-out both;
+  animation: messageFadeSlide 0.22s ease-out both;
+}
+
+/* Aurora Orb animations */
+@keyframes auroraSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes auroraSpinReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes auroraBreathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+}
+
+@keyframes auroraAmbientPulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.06);
+  }
+}
+
+.aurora-orb-ring {
+  animation: auroraSpin 18s linear infinite;
+  will-change: transform;
+}
+
+.aurora-orb-ring-reverse {
+  animation: auroraSpinReverse 24s linear infinite;
+  will-change: transform;
+}
+
+.aurora-orb-core {
+  animation: auroraBreathe 4.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.aurora-ambient {
+  animation: auroraAmbientPulse 7s ease-in-out infinite;
+  will-change: transform, opacity;
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+/* State B: User is typing — slightly brighter glow & gentle pulse */
+.astrix-orb-typing .aurora-orb-ring {
+  animation: auroraSpin 11s linear infinite;
+}
+
+.astrix-orb-typing .aurora-orb-ring-reverse {
+  animation: auroraSpinReverse 15s linear infinite;
+}
+
+.astrix-orb-typing .aurora-orb-core {
+  animation: auroraBreathe 2.8s ease-in-out infinite;
+}
+
+.astrix-orb-typing .aurora-ambient {
+  opacity: 0.72;
+}
+
+/* State C: AI is thinking / generating — active rotation, brighter gradients & energy pulse */
+.astrix-orb-thinking .aurora-orb-ring,
+.aurora-orb-active .aurora-orb-ring {
+  animation: auroraSpin 4s linear infinite;
+}
+
+.astrix-orb-thinking .aurora-orb-ring-reverse,
+.aurora-orb-active .aurora-orb-ring-reverse {
+  animation: auroraSpinReverse 5.5s linear infinite;
+}
+
+.astrix-orb-thinking .aurora-orb-core,
+.aurora-orb-active .aurora-orb-core {
+  animation: auroraBreathe 1.4s ease-in-out infinite;
+}
+
+.astrix-orb-thinking .aurora-ambient,
+.aurora-orb-active .aurora-ambient {
+  animation: auroraAmbientPulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-message-in,
+  .aurora-orb-ring,
+  .aurora-orb-ring-reverse,
+  .aurora-orb-core,
+  .aurora-ambient,
+  .astrix-orb-typing .aurora-orb-ring,
+  .astrix-orb-typing .aurora-orb-ring-reverse,
+  .astrix-orb-typing .aurora-orb-core,
+  .astrix-orb-thinking .aurora-orb-ring,
+  .astrix-orb-thinking .aurora-orb-ring-reverse,
+  .astrix-orb-thinking .aurora-orb-core,
+  .astrix-orb-thinking .aurora-ambient,
+  .aurora-orb-active .aurora-orb-ring,
+  .aurora-orb-active .aurora-orb-ring-reverse,
+  .aurora-orb-active .aurora-orb-core,
+  .aurora-orb-active .aurora-ambient {
+    animation: none !important;
+  }
 }
 
 /* Typing dot pulse */
@@ -79,7 +206,7 @@ html.dark {
   animation-delay: 0.36s;
 }
 
-/* Syntax highlighting theme for dark code blocks */
+/* Syntax highlighting theme for code blocks */
 .hljs {
   color: #e2e8f0;
   background: transparent;

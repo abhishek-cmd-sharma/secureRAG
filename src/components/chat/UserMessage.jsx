@@ -14,7 +14,7 @@ export function UserMessage({ msg }) {
             ))}
           </div>
         )}
-        <div className="px-4 py-2.5 rounded-3xl rounded-br-md bg-[#F4F4F5] dark:bg-zinc-800 text-[#202123] dark:text-zinc-100 text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words">
+        <div className="px-4 py-2.5 rounded-2xl rounded-br-md bg-slate-100 dark:bg-[#151D31] border border-slate-200/80 dark:border-[rgba(148,163,184,0.16)] text-[#0F172A] dark:text-[#F5F7FF] text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words shadow-sm">
           {msg.text}
         </div>
       </div>

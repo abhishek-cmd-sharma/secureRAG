@@ -9,9 +9,12 @@ import { App as CapApp } from '@capacitor/app';
 // Configure native mobile environment
 if (Capacitor.isNativePlatform()) {
   try {
-    StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: '#ffffff' }).catch(() => {});
-    StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+    const savedSettings = localStorage.getItem('securerag_settings');
+    const isDark = savedSettings ? JSON.parse(savedSettings)?.appearance?.theme !== 'light' : true;
+    document.documentElement.classList.toggle('dark', isDark);
+    StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
+    StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: isDark ? '#0B1020' : '#F8FAFC' }).catch(() => {});
   } catch (e) {
     console.warn('StatusBar plugin not supported in current environment', e);
   }

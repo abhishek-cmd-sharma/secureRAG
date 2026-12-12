@@ -33,9 +33,10 @@ export function createApp() {
   // Controlled CORS configuration with support for comma-separated origins and reverse-proxy same-origin requests
   const rawOrigins = process.env.CLIENT_ORIGIN || process.env.FRONTEND_URL || process.env.CORS_ORIGIN || 'http://localhost:5173';
   const configuredOrigins = rawOrigins.split(',').map(o => o.trim()).filter(Boolean);
-  const devOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:80', 'http://localhost:5000'];
+  const capacitorOrigins = ['https://localhost', 'capacitor://localhost', 'http://localhost'];
+  const devOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:80', 'http://localhost:5000', ...capacitorOrigins];
   const allowedOrigins = process.env.NODE_ENV === 'production'
-    ? configuredOrigins
+    ? Array.from(new Set([...configuredOrigins, ...capacitorOrigins]))
     : Array.from(new Set([...configuredOrigins, ...devOrigins]));
 
   app.use(

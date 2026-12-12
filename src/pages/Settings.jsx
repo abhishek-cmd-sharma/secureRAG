@@ -181,7 +181,7 @@ export function Settings() {
   ];
 
   const inputClass =
-    'w-full px-3 py-2 text-xs sm:text-sm bg-[#F7F7F8] dark:bg-zinc-800 border border-[#E5E7EB] dark:border-zinc-700 rounded-xl text-[#202123] dark:text-zinc-100 focus:outline-none focus:border-[#2563EB] transition-colors';
+    'w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-[#151C2F] border border-slate-200 dark:border-slate-700/70 rounded-xl text-[#0F172A] dark:text-[#F8FAFC] focus:outline-none focus:border-[#3978F6] transition-colors';
 
   return (
     <>
@@ -366,7 +366,7 @@ export function Settings() {
               </div>
               <textarea
                 rows={2}
-                placeholder="What should SecureRAG AI remember?"
+                placeholder="What should Astrix remember?"
                 value={newMemoryForm.content}
                 onChange={(e) => setNewMemoryForm({ ...newMemoryForm, content: e.target.value })}
                 maxLength={500}
@@ -524,9 +524,9 @@ export function Settings() {
                   <Sun className="w-5 h-5 text-amber-500" />
                   {theme === 'light' && <Check className="w-4 h-4 text-[#2563EB]" />}
                 </div>
-                <p className="text-xs font-semibold text-[#202123] dark:text-zinc-100">Light (Default)</p>
-                <p className="text-[11px] text-[#6B7280] dark:text-zinc-400 mt-0.5">
-                  Clean white workspace with neutral sidebar.
+                <p className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Light</p>
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                  Clean bright workspace for daylight environments.
                 </p>
               </button>
 
@@ -535,17 +535,17 @@ export function Settings() {
                 onClick={() => setTheme('dark')}
                 className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                   theme === 'dark'
-                    ? 'border-[#2563EB] bg-blue-50/40 dark:bg-blue-950/20'
-                    : 'border-[#E5E7EB] dark:border-zinc-800 hover:bg-[#F7F7F8] dark:hover:bg-zinc-800/50'
+                    ? 'border-[#3978F6] bg-[#3978F6]/10'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-[#151C2F]'
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
-                  <Moon className="w-5 h-5 text-[#2563EB] dark:text-blue-400" />
-                  {theme === 'dark' && <Check className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
+                  <Moon className="w-5 h-5 text-[#3978F6]" />
+                  {theme === 'dark' && <Check className="w-4 h-4 text-[#3978F6]" />}
                 </div>
-                <p className="text-xs font-semibold text-[#202123] dark:text-zinc-100">Dark</p>
-                <p className="text-[11px] text-[#6B7280] dark:text-zinc-400 mt-0.5">
-                  Low-glare dark workspace for extended sessions.
+                <p className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Dark (Default)</p>
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                  Deep navy workspace with electric blue accents.
                 </p>
               </button>
             </div>

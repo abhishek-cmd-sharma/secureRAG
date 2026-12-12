@@ -1,8 +1,23 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+import { Capacitor } from '@capacitor/core';
+
+const DEFAULT_API_URL = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+const NATIVE_LAN_FALLBACK_URL = import.meta.env.VITE_NATIVE_FALLBACK_URL || 'http://10.38.53.95:5000/api';
 
 class ApiClient {
   constructor() {
-    this.baseUrl = API_BASE_URL;
+    const savedUrl = typeof localStorage !== 'undefined' ? localStorage.getItem('astrix_api_url') : null;
+    this.baseUrl = savedUrl || DEFAULT_API_URL;
+  }
+
+  setBaseUrl(url) {
+    if (url && typeof url === 'string') {
+      const clean = url.trim().replace(/\/+$/, '');
+      this.baseUrl = clean;
+      localStorage.setItem('astrix_api_url', clean);
+    } else {
+      this.baseUrl = DEFAULT_API_URL;
+      localStorage.removeItem('astrix_api_url');
+    }
   }
 
   getToken() {
@@ -45,7 +60,23 @@ class ApiClient {
     }
 
     try {
-      const response = await fetch(url, config);
+      let response;
+      try {
+        response = await fetch(url, config);
+      } catch (networkErr) {
+        if (
+          Capacitor.isNativePlatform() &&
+          this.baseUrl === 'http://localhost:5000/api' &&
+          NATIVE_LAN_FALLBACK_URL &&
+          NATIVE_LAN_FALLBACK_URL !== this.baseUrl
+        ) {
+          const fallbackUrl = `${NATIVE_LAN_FALLBACK_URL}${endpoint}`;
+          response = await fetch(fallbackUrl, config);
+          this.baseUrl = NATIVE_LAN_FALLBACK_URL;
+        } else {
+          throw networkErr;
+        }
+      }
 
       // Handle CSV export blob
       if (response.headers.get('content-type')?.includes('text/csv')) {

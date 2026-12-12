@@ -22,22 +22,22 @@ export function DeliverableCard({ deliverable, onError }) {
       type="button"
       onClick={handleDownload}
       disabled={downloading}
-      className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#F7F7F8] dark:bg-zinc-800/90 hover:bg-[#ECECEE] dark:hover:bg-zinc-800 border border-[#E5E7EB] dark:border-zinc-700 text-left transition-colors cursor-pointer disabled:opacity-60"
+      className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-[#11182A] hover:bg-slate-200/70 dark:hover:bg-[#151D31] border border-slate-200 dark:border-[rgba(148,163,184,0.14)] hover:border-[#4385FF]/50 text-left transition-all cursor-pointer disabled:opacity-60"
     >
-      <div className="w-8 h-8 rounded-lg bg-[#2563EB]/10 dark:bg-blue-500/20 text-[#2563EB] dark:text-blue-400 flex items-center justify-center shrink-0">
+      <div className="w-8 h-8 rounded-lg bg-[#4385FF]/15 text-[#4385FF] dark:text-[#26D9E8] flex items-center justify-center shrink-0">
         <FileText className="w-4 h-4" />
       </div>
       <div className="min-w-0">
-        <p className="text-xs font-medium text-[#202123] dark:text-zinc-100 truncate max-w-[200px]">
+        <p className="text-xs font-medium text-[#0F172A] dark:text-[#F5F7FF] truncate max-w-[200px]">
           {deliverable.fileName}
         </p>
-        <p className="text-[10px] uppercase tracking-wider text-[#6B7280] dark:text-zinc-400 font-medium">
+        <p className="text-[10px] uppercase tracking-wider text-[#64748B] dark:text-[#9BA8C7] font-medium">
           {deliverable.format} Deliverable
         </p>
       </div>
-      <div className="pl-1 text-[#6B7280] dark:text-zinc-400">
+      <div className="pl-1 text-[#64748B] dark:text-[#9BA8C7]">
         {downloading ? (
-          <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#4385FF]" />
         ) : (
           <Download className="w-4 h-4" />
         )}

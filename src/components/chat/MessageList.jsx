@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shield } from 'lucide-react';
+import { AstrixLogo } from '../ui/AstrixLogo';
 import { UserMessage } from './UserMessage';
 import { AssistantMessage } from './AssistantMessage';
 
@@ -20,7 +20,7 @@ export function MessageList({
   onToast
 }) {
   return (
-    <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div className="w-full max-w-[850px] mx-auto px-4 sm:px-6 py-6 space-y-6">
       {messages.map((msg, idx) => {
         if (msg.sender === 'user') {
           return <UserMessage key={msg.id} msg={msg} />;
@@ -58,15 +58,13 @@ export function MessageList({
       {/* Typing / Thinking Indicator */}
       {isAiTyping && (
         <div className="flex items-start gap-3 sm:gap-4 animate-message-in">
-          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#2563EB] text-white flex items-center justify-center shrink-0">
-            <Shield className="w-4 h-4" />
-          </div>
-          <div className="flex items-center gap-2 pt-2 text-xs text-[#6B7280] dark:text-zinc-400">
-            <span>Thinking</span>
+          <AstrixLogo size="sm" rounded="rounded-full" className="sm:w-8 sm:h-8" />
+          <div className="flex items-center gap-2 pt-1.5 text-xs text-[#64748B] dark:text-[#94A3B8]">
+            <span>Astrix is thinking</span>
             <span className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] animate-pulse-dot-1" />
-              <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] animate-pulse-dot-2" />
-              <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] animate-pulse-dot-3" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#3978F6] animate-pulse-dot-1" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#8B5CF6] animate-pulse-dot-2" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#3978F6] animate-pulse-dot-3" />
             </span>
           </div>
         </div>

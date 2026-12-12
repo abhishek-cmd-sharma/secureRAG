@@ -919,7 +919,7 @@ export const TOOL_DEFINITIONS = {
         userId: ctx.userId,
         organizationId: ctx.organizationId,
         conversationId: ctx.conversationId || null,
-        title: args.title || 'SecureRAG Deliverable',
+        title: args.title || 'ASTRIX Deliverable',
         format: fmt,
         content: bodyContent
       });

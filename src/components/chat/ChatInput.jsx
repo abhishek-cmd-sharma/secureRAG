@@ -25,7 +25,6 @@ export function ChatInput({
   const isUploading = uploads.some(u => u.status === 'uploading');
   const canSend = Boolean(value.trim()) && !isAiTyping && !isUploading;
 
-  // Auto-grow textarea up to 180px
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -43,21 +42,21 @@ export function ChatInput({
   };
 
   return (
-    <div className={`w-full ${centered ? 'max-w-2xl mx-auto' : 'max-w-3xl mx-auto'}`}>
+    <div className={`w-full ${centered ? 'max-w-[780px] mx-auto' : 'max-w-[850px] mx-auto'}`}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (canSend) onSend();
         }}
-        className={`relative rounded-2xl border transition-all shadow-sm ${
+        className={`relative rounded-2xl border transition-all duration-200 backdrop-blur-md ${
           isDragOver
-            ? 'border-[#2563EB] bg-blue-50/40 dark:bg-blue-950/20 ring-2 ring-[#2563EB]/20'
-            : 'border-[#E5E7EB] dark:border-zinc-700/80 bg-[#F7F7F8] dark:bg-zinc-800/80 focus-within:bg-white dark:focus-within:bg-zinc-800 focus-within:border-[#2563EB]/60 dark:focus-within:border-blue-500/60 focus-within:shadow-md'
+            ? 'border-[#4385FF] bg-[#4385FF]/10 ring-2 ring-[#4385FF]/30'
+            : 'border-slate-200 dark:border-[rgba(148,163,184,0.18)] bg-[#FFFFFF] dark:bg-[#11182A]/90 focus-within:border-[#4385FF]/70 dark:focus-within:border-[#8957FF]/70 focus-within:shadow-[0_0_24px_rgba(67,133,255,0.16)] shadow-sm'
         }`}
       >
-        {/* Attached / Uploaded File Chips */}
+        {/* Uploaded File Chips */}
         {uploads.length > 0 && (
-          <div className="px-3 pt-3 pb-1 flex flex-wrap gap-1.5">
+          <div className="px-3.5 pt-3 pb-1 flex flex-wrap gap-1.5">
             {uploads.map(up => (
               <FileAttachmentChip
                 key={up.id}
@@ -68,22 +67,22 @@ export function ChatInput({
           </div>
         )}
 
-        {/* Textarea */}
-        <div className="px-3.5 pt-3 pb-2">
+        {/* Multiline Auto-growing Textarea */}
+        <div className="px-4 pt-3 pb-2">
           <textarea
             ref={textareaRef}
             rows={1}
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Message SecureRAG AI..."
-            className="w-full resize-none bg-transparent text-sm sm:text-[15px] text-[#202123] dark:text-zinc-100 placeholder:text-[#6B7280] dark:placeholder:text-zinc-400 focus:outline-none leading-6 max-h-[180px]"
+            placeholder="Message Astrix..."
+            className="w-full resize-none bg-transparent text-sm sm:text-[15px] text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#64748B] dark:placeholder:text-[#94A3B8] focus:outline-none leading-6 max-h-[180px]"
           />
         </div>
 
-        {/* Bottom Action Row */}
-        <div className="flex items-center justify-between px-2.5 pb-2.5">
-          <div className="flex items-center gap-1">
+        {/* Bottom Controls */}
+        <div className="flex items-center justify-between px-3 pb-2.5">
+          <div className="flex items-center gap-1.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -101,13 +100,16 @@ export function ChatInput({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isUploading}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#6B7280] dark:text-zinc-400 hover:text-[#202123] dark:hover:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#151C2F] transition-colors cursor-pointer disabled:opacity-50"
               title="Attach file (PDF, DOCX, TXT, MD, CSV, XLSX, PPTX, PNG, JPG)"
               aria-label="Attach file"
             >
               <Paperclip className="w-4 h-4" />
               <span className="hidden sm:inline">Attach</span>
             </button>
+            <span className="hidden md:inline text-[11px] text-[#64748B]/70 dark:text-[#94A3B8]/60">
+              PDF, DOCX, XLSX, CSV, PPTX, MD, TXT, Images
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -115,8 +117,8 @@ export function ChatInput({
               <button
                 type="button"
                 onClick={onStopTask}
-                className="w-8 h-8 rounded-full bg-[#202123] dark:bg-zinc-100 text-white dark:text-zinc-900 flex items-center justify-center hover:opacity-90 transition-opacity cursor-pointer"
-                title="Stop task execution"
+                className="w-8 h-8 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center transition-colors cursor-pointer"
+                title="Stop task generation"
                 aria-label="Stop generation"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
@@ -127,8 +129,8 @@ export function ChatInput({
                 disabled={!canSend}
                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
                   canSend
-                    ? 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer shadow-xs'
-                    : 'bg-[#E5E7EB] dark:bg-zinc-700 text-[#6B7280] dark:text-zinc-500 cursor-not-allowed'
+                    ? 'bg-gradient-to-r from-[#4385FF] to-[#8957FF] hover:brightness-110 text-white shadow-[0_0_14px_rgba(67,133,255,0.35)] cursor-pointer'
+                    : 'bg-slate-200 dark:bg-[#151D31] text-[#64748B] dark:text-[#68758F] cursor-not-allowed'
                 }`}
                 title="Send message"
                 aria-label="Send message"
@@ -144,8 +146,8 @@ export function ChatInput({
         </div>
       </form>
 
-      <p className="mt-2 text-center text-[11px] text-[#6B7280] dark:text-zinc-500">
-        Supported files: PDF, DOCX, TXT, MD, CSV, XLSX, PPTX, PNG, JPG. Press Enter to send, Shift + Enter for new line.
+      <p className="mt-2 text-center text-[11px] text-[#64748B] dark:text-[#68758F]">
+        ASTRIX AI can make mistakes. Verify important information.
       </p>
     </div>
   );

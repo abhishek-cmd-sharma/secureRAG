@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { api } from '../utils/api';
 
 const AppContext = createContext(null);
@@ -10,7 +12,7 @@ function formatAuthUser(u) {
     name: u.name,
     email: u.email,
     orgId: u.organizationId?._id || u.organizationId,
-    orgName: u.organizationId?.name || 'SecureRAG Workspace',
+    orgName: u.organizationId?.name || 'ASTRIX Workspace',
     title: u.title || 'Member',
     avatar: u.avatar || DEFAULT_AVATAR
   };
@@ -63,6 +65,7 @@ export function AppProvider({ children }) {
   const [isAuthChecking, setIsAuthChecking] = useState(true);
 
   const [isBackendConnected, setIsBackendConnected] = useState(false);
+  const [backendHealth, setBackendHealth] = useState(null);
   const [isLoadingData, setIsLoadingData] = useState(false);
 
   // 2. Data collections (strictly populated from MongoDB Atlas & Qdrant via Backend API)
@@ -109,7 +112,7 @@ export function AppProvider({ children }) {
         timezone: 'America/New_York (UTC-5)'
       },
       appearance: {
-        theme: 'light',
+        theme: 'dark',
         density: 'comfortable',
         accentColor: 'blue',
         showConfidenceMetrics: true,
@@ -188,13 +191,17 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     localStorage.setItem('securerag_settings', JSON.stringify(settings));
-    const activeTheme = settings?.appearance?.theme === 'dark' ? 'dark' : 'light';
+    const activeTheme = settings?.appearance?.theme === 'light' ? 'light' : 'dark';
     if (typeof document !== 'undefined') {
       document.documentElement.classList.toggle('dark', activeTheme === 'dark');
     }
+    if (Capacitor.isNativePlatform()) {
+      StatusBar.setStyle({ style: activeTheme === 'dark' ? Style.Dark : Style.Light }).catch(() => {});
+      StatusBar.setBackgroundColor({ color: activeTheme === 'dark' ? '#0B1020' : '#F8FAFC' }).catch(() => {});
+    }
   }, [settings]);
 
-  const theme = settings?.appearance?.theme === 'dark' ? 'dark' : 'light';
+  const theme = settings?.appearance?.theme === 'light' ? 'light' : 'dark';
   const setTheme = useCallback((nextTheme) => {
     setSettings(prev => ({
       ...prev,
@@ -214,21 +221,11 @@ export function AppProvider({ children }) {
     }));
   }, []);
 
-  // Fetch live backend data
+  // Fetch live backend data (documents + conversations)
   const refreshBackendData = useCallback(async () => {
     setIsLoadingData(true);
     try {
-      // 1. Dashboard summary
-      try {
-        const dashRes = await api.getDashboardSummary();
-        if (dashRes?.success) {
-          setDashboardKpis(dashRes.data?.kpis);
-        }
-      } catch (e) {
-        // Ignored if unauthenticated or role insufficient
-      }
-
-      // 2. Documents
+      // 1. Documents
       try {
         const docsRes = await api.getDocuments();
         if (docsRes?.success && Array.isArray(docsRes.data)) {
@@ -239,51 +236,9 @@ export function AppProvider({ children }) {
           }));
           setDocuments(formattedDocs);
         }
-      } catch (e) {}
+      } catch (e) { }
 
-      // 3. Users (Admins and Managers)
-      try {
-        const usersRes = await api.getUsers();
-        if (usersRes?.success && Array.isArray(usersRes.data)) {
-          // Normalize user format for UI
-          const formattedUsers = usersRes.data.map(u => ({
-            id: u._id,
-            name: u.name,
-            email: u.email,
-            orgId: u.organizationId?._id || u.organizationId,
-            orgName: u.organizationId?.name || 'NovaCorp Global',
-            role: u.role.charAt(0).toUpperCase() + u.role.slice(1),
-            status: u.isActive ? 'Active' : 'Inactive',
-            lastActive: u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recently',
-            avatar: u.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
-            accessScope: u.role === 'admin' ? 'All Documents (Unrestricted)' : u.role === 'manager' ? 'Public, Internal, Confidential' : 'Public & Internal Only'
-          }));
-          setUsers(formattedUsers);
-        }
-      } catch (e) {}
-
-      // 4. Organizations
-      try {
-        const orgsRes = await api.getOrganizations();
-        if (orgsRes?.success && Array.isArray(orgsRes.data)) {
-          const formattedOrgs = orgsRes.data.map(o => ({
-            ...o,
-            id: o.id || String(o._id),
-            status: o.status || (o.isActive !== false ? 'Active' : 'Inactive')
-          }));
-          setOrganizations(formattedOrgs);
-        }
-      } catch (e) {}
-
-      // 5. Audit Logs (Admin and Manager)
-      try {
-        const auditRes = await api.getAuditLogs();
-        if (auditRes?.success && Array.isArray(auditRes.data)) {
-          setAuditLogs(auditRes.data);
-        }
-      } catch (e) {}
-
-      // 6. Real Chat Conversations from MongoDB Atlas
+      // 2. Real Chat Conversations from MongoDB Atlas
       try {
         const convRes = await api.getConversations();
         if (convRes?.success && Array.isArray(convRes.data) && convRes.data.length > 0) {
@@ -348,7 +303,7 @@ export function AppProvider({ children }) {
             }
           }
         }
-      } catch (e) {}
+      } catch (e) { }
 
       setIsBackendConnected(true);
     } catch (err) {
@@ -363,6 +318,9 @@ export function AppProvider({ children }) {
     async function initSession() {
       try {
         const health = await api.getHealth().catch(() => null);
+        if (health) {
+          setBackendHealth(health);
+        }
         if (health && (health.status === 'healthy' || health.status === 'degraded')) {
           setIsBackendConnected(true);
         }
@@ -417,7 +375,7 @@ export function AppProvider({ children }) {
       setCurrentUser(formattedUser);
       setIsLoggedIn(true);
       setIsBackendConnected(true);
-      addToast(`Welcome to SecureRAG AI, ${formattedUser.name}`, 'success');
+      addToast(`Welcome to ASTRIX AI, ${formattedUser.name}`, 'success');
       refreshBackendData();
       return { success: true };
     }
@@ -613,7 +571,7 @@ export function AppProvider({ children }) {
       if (sessionId && !sessionId.startsWith('chat-')) {
         await api.deleteConversation(sessionId);
       }
-    } catch (e) {}
+    } catch (e) { }
 
     try {
       const customTitles = JSON.parse(localStorage.getItem('securerag_session_titles') || '{}');
@@ -732,7 +690,7 @@ export function AppProvider({ children }) {
         }
       } catch (err) {
         console.warn('[RAG API] Real chat query error:', err.message);
-        
+
         // If error was 403 Access Denied
         if (err.status === 403 || err.message?.includes('Access Denied')) {
           const deniedMessage = {
@@ -1273,6 +1231,7 @@ export function AppProvider({ children }) {
         isLoggedIn,
         isAuthChecking,
         isBackendConnected,
+        backendHealth,
         isLoadingData,
         refreshBackendData,
         dashboardKpis,
