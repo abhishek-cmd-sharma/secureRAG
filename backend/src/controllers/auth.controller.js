@@ -1,5 +1,3 @@
-
-
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { User } from '../models/User.js';
@@ -21,12 +19,19 @@ function generateToken(user) {
   );
 }
 
-function setTokenCookie(res, token) {
+function getCookieOptions() {
   const isProduction = process.env.NODE_ENV === 'production';
-  res.cookie('token', token, {
+  const crossSite = process.env.COOKIE_CROSS_SITE === 'true';
+  return {
     httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? 'strict' : 'lax',
+    secure: isProduction || crossSite,
+    sameSite: crossSite ? 'none' : 'lax'
+  };
+}
+
+function setTokenCookie(res, token) {
+  res.cookie('token', token, {
+    ...getCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
   });
 }
@@ -223,11 +228,7 @@ export async function logout(req, res, next) {
       });
     }
 
-    res.clearCookie('token', {
-      httpOnly: true,
-      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      secure: process.env.NODE_ENV === 'production'
-    });
+    res.clearCookie('token', getCookieOptions());
 
     res.json({
       success: true,

@@ -17,12 +17,15 @@ import { errorHandler, notFoundHandler } from './middleware/error.middleware.js'
 import { getDatabaseStatus } from './config/db.js';
 import { getJwtSecret, validateProductionSecurityConfig } from './config/security.js';
 import { getEmbeddingStatus } from './services/embedding.service.js';
-import { getQdrantStatus } from './services/qdrant.service.js';
+import { getVectorStoreStatus } from './services/vectorStore.service.js';
 import { getGenerationStatus } from './services/gemini.service.js';
 
 export function createApp() {
   validateProductionSecurityConfig();
   const app = express();
+
+  // Trust first reverse proxy hop (Render, Railway, Nginx, Cloudflare) for accurate req.ip & rate limiting
+  app.set('trust proxy', 1);
 
   // Security headers
   app.use(helmet({
@@ -39,16 +42,19 @@ export function createApp() {
     ? Array.from(new Set([...configuredOrigins, ...capacitorOrigins]))
     : Array.from(new Set([...configuredOrigins, ...devOrigins]));
 
+  const isPrivateLanOrigin = (origin) =>
+    /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$/i.test(origin);
+
   app.use(
     cors({
       origin: (origin, callback) => {
-        // Allow requests with no origin (e.g., curl, same-origin reverse proxy)
+        // Allow requests with no origin (e.g., curl, same-origin reverse proxy, native mobile)
         if (!origin) return callback(null, true);
-        if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+        if (allowedOrigins.includes(origin)) {
           return callback(null, true);
         }
-        // In non-production dev mode, allow any localhost/127.0.0.1 port (e.g. Vite fallback 5174)
-        if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+        // In non-production dev mode, allow localhost and private LAN IP origins for mobile testing
+        if (process.env.NODE_ENV !== 'production' && isPrivateLanOrigin(origin)) {
           return callback(null, true);
         }
         return callback(null, false);
@@ -164,17 +170,19 @@ export function createApp() {
   app.get('/api/health', (req, res) => {
     const dbStatus = getDatabaseStatus();
     const embStatus = getEmbeddingStatus();
-    const qdrantStatus = getQdrantStatus();
+    const vectorStatus = getVectorStoreStatus();
     const geminiStatus = getGenerationStatus();
 
-    // Overall status: healthy if DB is connected and embeddings are ready, degraded if running in mock/fallback
+    // Overall status: healthy if DB is connected and embeddings/vector store are ready
     const isDegraded = 
       dbStatus.status === 'fallback_memory' || 
+      dbStatus.mode === 'memory_dev' ||
       embStatus.mode === 'mock' || 
-      qdrantStatus.mode === 'in_memory_fallback' ||
+      vectorStatus.status === 'degraded' ||
+      vectorStatus.status === 'error' ||
       dbStatus.status === 'disconnected';
 
-    const ragReady = dbStatus.status !== 'disconnected' && embStatus.status !== 'error';
+    const ragReady = dbStatus.status !== 'disconnected' && embStatus.status !== 'error' && vectorStatus.status !== 'error';
 
     res.json({
       status: isDegraded ? 'degraded' : 'healthy',
@@ -186,7 +194,7 @@ export function createApp() {
       subsystems: {
         database: dbStatus,
         embedding: embStatus,
-        vectorStore: qdrantStatus,
+        vectorStore: vectorStatus,
         gemini: geminiStatus
       }
     });

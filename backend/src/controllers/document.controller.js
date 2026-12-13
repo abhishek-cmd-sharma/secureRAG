@@ -5,7 +5,7 @@ import { extractTextFromFile } from '../services/pdf.service.js';
 import { validateUploadedFileSignature } from '../middleware/upload.middleware.js';
 import { chunkDocument } from '../services/chunking.service.js';
 import { generateEmbedding } from '../services/embedding.service.js';
-import { upsertChunks, deleteDocumentVectors } from '../services/qdrant.service.js';
+import { upsertChunks, deleteDocumentVectors } from '../services/vectorStore.service.js';
 import { createAuditLog } from '../utils/auditService.js';
 
 export async function getDocuments(req, res, next) {
@@ -341,6 +341,7 @@ export async function uploadDocument(req, res, next) {
           ...chunk,
           vector: embResult.embedding,
           documentId: String(doc._id),
+          userId: String(req.user._id),
           docName: doc.title,
           organizationId: String(orgId),
           accessLevel: doc.accessLevel,
@@ -477,6 +478,7 @@ export async function reindexDocument(req, res, next) {
           ...chunk,
           vector: emb.embedding,
           documentId: String(doc._id),
+          userId: String(doc.uploadedBy || req.user._id),
           organizationId: String(userOrgId),
           accessLevel: doc.accessLevel,
           allowedRoles: doc.allowedRoles
@@ -599,6 +601,7 @@ export async function createDocument(req, res, next) {
           ...chunk,
           vector: emb.embedding,
           documentId: String(doc._id),
+          userId: String(doc.uploadedBy || req.user._id),
           organizationId: String(doc.organizationId),
           accessLevel: doc.accessLevel,
           allowedRoles: doc.allowedRoles

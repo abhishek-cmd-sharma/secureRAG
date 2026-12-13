@@ -1,0 +1,45 @@
+services:
+  - type: web
+    name: astrix-ai-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/server.js
+    healthCheckPath: /api/health
+    disk:
+      name: astrix-storage
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "5000"
+      - key: HOST
+        value: 0.0.0.0
+      - key: ALLOW_MEMORY_DB
+        value: "false"
+      - key: COOKIE_CROSS_SITE
+        value: "true"
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: DELIVERABLE_DIR
+        value: /var/data/deliverables
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GEMINI_EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: EMBEDDING_DIMENSION
+        value: "768"
+      - key: VECTOR_COLLECTION
+        value: securerag_chunks
+      - key: VECTOR_INDEX_NAME
+        value: vector_index
+      - key: CLIENT_ORIGIN
+        value: https://localhost,capacitor://localhost,http://localhost

@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { generateEmbedding, generateBatchEmbeddings, getEmbeddingStatus } from '../src/services/embedding.service.js';
 import { getDatabaseStatus } from '../src/config/db.js';
-import { getQdrantStatus, searchVectorIndex, initializeQdrant } from '../src/services/qdrant.service.js';
+import { getVectorStoreStatus, searchVectorIndex, initializeVectorStore } from '../src/services/vectorStore.service.js';
 import { seedInitialData } from '../src/utils/seed.js';
 import { User } from '../src/models/User.js';
 import { Organization } from '../src/models/Organization.js';
@@ -16,7 +16,7 @@ before(async () => {
     mongod = await MongoMemoryServer.create();
     await mongoose.connect(mongod.getUri());
   }
-  await initializeQdrant();
+  await initializeVectorStore();
   await seedInitialData();
 });
 
@@ -70,10 +70,10 @@ describe('Diagnostics & Subsystem Unit Tests', () => {
   });
 
   describe('2. Vector Store Subsystem Status & Search Filtering', () => {
-    it('getQdrantStatus accurately exposes mode and connection details without secrets', () => {
-      const status = getQdrantStatus();
-      assert.ok(['connected', 'mock_mode', 'disconnected'].includes(status.status));
-      assert.ok(['real_qdrant', 'in_memory_fallback', 'untested'].includes(status.mode));
+    it('getVectorStoreStatus accurately exposes mode and connection details without secrets', () => {
+      const status = getVectorStoreStatus();
+      assert.ok(['connected', 'degraded', 'error', 'disconnected'].includes(status.status));
+      assert.ok(['atlas_vector_search', 'mongodb_test_cosine', 'persistent_local_mongodb'].includes(status.mode));
       assert.ok(!status.apiKey, 'API keys must not be exposed in status');
     });
 

@@ -2,7 +2,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { initializeQdrant, upsertChunks, getDocumentChunks, searchVectorIndex } from '../src/services/qdrant.service.js';
+import { initializeVectorStore, upsertChunks, getDocumentChunks, searchVectorIndex } from '../src/services/vectorStore.service.js';
 import { generateEmbedding } from '../src/services/embedding.service.js';
 import {
   generateAnswerWithGemini,
@@ -38,7 +38,7 @@ before(async () => {
     mongod = await MongoMemoryServer.create();
     await mongoose.connect(mongod.getUri());
   }
-  await initializeQdrant();
+  await initializeVectorStore();
 
   // Create Organizations
   testOrgA = await Organization.create({

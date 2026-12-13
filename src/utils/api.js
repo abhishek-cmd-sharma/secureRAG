@@ -1,17 +1,109 @@
 import { Capacitor } from '@capacitor/core';
 
-const DEFAULT_API_URL = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
-const NATIVE_LAN_FALLBACK_URL = import.meta.env.VITE_NATIVE_FALLBACK_URL || 'http://10.38.53.95:5000/api';
+const ENV_API_URL = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const NATIVE_LAN_FALLBACK_URL = (
+  import.meta.env.VITE_NATIVE_FALLBACK_URL ||
+  (!import.meta.env.PROD ? 'http://10.38.53.95:5000/api' : '')
+).trim().replace(/\/+$/, '');
+
+function isLocalhostUrl(url) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(String(url || '').trim());
+}
+
+function resolveDefaultApiUrl() {
+  if (ENV_API_URL) {
+    return ENV_API_URL;
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    return NATIVE_LAN_FALLBACK_URL;
+  }
+
+  // Production web build served behind reverse proxy (e.g. Nginx /api/ -> backend:5000)
+  if (import.meta.env.PROD) {
+    return '/api';
+  }
+
+  // Development web build: if opened from another device via LAN IP, target that same host on port 5000
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const host = window.location.hostname;
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      return `${window.location.protocol === 'https:' ? 'https' : 'http'}://${host}:5000/api`;
+    }
+  }
+
+  return 'http://localhost:5000/api';
+}
+
+const DEFAULT_API_URL = resolveDefaultApiUrl();
+
+function isNetworkFailure(err) {
+  if (!err) return false;
+  const msg = String(err.message || '');
+  return (
+    err.name === 'TypeError' &&
+    (/failed to fetch/i.test(msg) || /networkerror/i.test(msg) || /load failed/i.test(msg))
+  ) || /network request failed/i.test(msg);
+}
+
+async function fetchWithTimeout(targetUrl, baseConfig, timeoutMs, externalSignal) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timeoutId);
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  try {
+    return await fetch(targetUrl, {
+      ...baseConfig,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timeoutId);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
 
 class ApiClient {
   constructor() {
+    const isNative = Capacitor.isNativePlatform();
     const savedUrl = typeof localStorage !== 'undefined' ? localStorage.getItem('astrix_api_url') : null;
-    this.baseUrl = savedUrl || DEFAULT_API_URL;
+    const isRemoteBrowser =
+      !isNative &&
+      typeof window !== 'undefined' &&
+      window.location?.hostname &&
+      !['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+    if (ENV_API_URL) {
+      this.baseUrl = ENV_API_URL;
+    } else if (savedUrl && !((isNative || isRemoteBrowser) && isLocalhostUrl(savedUrl))) {
+      this.baseUrl = savedUrl.trim().replace(/\/+$/, '');
+    } else {
+      this.baseUrl = DEFAULT_API_URL;
+    }
+
+    if (import.meta.env.DEV) {
+      console.info(`[API] Selected base URL: ${this.baseUrl}`);
+    }
   }
 
   setBaseUrl(url) {
     if (url && typeof url === 'string') {
       const clean = url.trim().replace(/\/+$/, '');
+      if (Capacitor.isNativePlatform() && isLocalhostUrl(clean)) {
+        this.baseUrl = DEFAULT_API_URL;
+        localStorage.removeItem('astrix_api_url');
+        return;
+      }
       this.baseUrl = clean;
       localStorage.setItem('astrix_api_url', clean);
     } else {
@@ -49,11 +141,16 @@ class ApiClient {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
+    const timeoutMs = options.timeoutMs || 60000;
+    const externalSignal = options.signal;
+
     const config = {
       ...options,
       headers,
-      credentials: 'include' // Sends HttpOnly cookie if supported
+      credentials: 'include' // Sends HttpOnly cookie when supported
     };
+    delete config.signal;
+    delete config.timeoutMs;
 
     if (config.body && typeof config.body === 'object' && !(config.body instanceof FormData)) {
       config.body = JSON.stringify(config.body);
@@ -62,16 +159,19 @@ class ApiClient {
     try {
       let response;
       try {
-        response = await fetch(url, config);
+        response = await fetchWithTimeout(url, config, timeoutMs, externalSignal);
       } catch (networkErr) {
-        if (
+        const canFallbackToLan =
           Capacitor.isNativePlatform() &&
-          this.baseUrl === 'http://localhost:5000/api' &&
+          !ENV_API_URL &&
+          !externalSignal?.aborted &&
           NATIVE_LAN_FALLBACK_URL &&
-          NATIVE_LAN_FALLBACK_URL !== this.baseUrl
-        ) {
+          this.baseUrl !== NATIVE_LAN_FALLBACK_URL &&
+          isLocalhostUrl(this.baseUrl);
+
+        if (canFallbackToLan) {
           const fallbackUrl = `${NATIVE_LAN_FALLBACK_URL}${endpoint}`;
-          response = await fetch(fallbackUrl, config);
+          response = await fetchWithTimeout(fallbackUrl, config, timeoutMs, externalSignal);
           this.baseUrl = NATIVE_LAN_FALLBACK_URL;
         } else {
           throw networkErr;
@@ -83,10 +183,19 @@ class ApiClient {
         return response.blob();
       }
 
-      const data = await response.json();
+      let data = {};
+      try {
+        data = await response.json();
+      } catch {
+        data = {};
+      }
 
       if (!response.ok) {
-        const error = new Error(data.message || `Request failed with status ${response.status}`);
+        const fallbackMsg =
+          response.status >= 500
+            ? 'ASTRIX servers encountered an internal error. Please try again shortly.'
+            : `Request failed with status ${response.status}`;
+        const error = new Error(data.message || fallbackMsg);
         error.status = response.status;
         error.data = data;
         const retryHeader = response.headers.get('retry-after');
@@ -99,7 +208,22 @@ class ApiClient {
 
       return data;
     } catch (err) {
-      console.warn(`[API] Error on ${options.method || 'GET'} ${endpoint}:`, err.message);
+      if (err.name === 'AbortError') {
+        const timeoutErr = new Error('Request timed out. Please check your internet connection and try again.');
+        timeoutErr.code = 'REQUEST_TIMEOUT';
+        throw timeoutErr;
+      }
+      if (isNetworkFailure(err)) {
+        if (import.meta.env.DEV) {
+          console.warn(`[API] Network/CORS failure on ${options.method || 'GET'} ${url}:`, err.message);
+        }
+        const netErr = new Error('Unable to connect to ASTRIX servers. Please check your internet connection and try again.');
+        netErr.code = 'NETWORK_ERROR';
+        throw netErr;
+      }
+      if (import.meta.env.DEV) {
+        console.warn(`[API] Error on ${options.method || 'GET'} ${endpoint}:`, err.message);
+      }
       throw err;
     }
   }

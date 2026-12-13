@@ -5,14 +5,14 @@ import { Document } from '../models/Document.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { chunkDocument } from '../services/chunking.service.js';
 import { generateEmbedding } from '../services/embedding.service.js';
-import { upsertChunks } from '../services/qdrant.service.js';
+import { upsertChunks } from '../services/vectorStore.service.js';
 
 export async function seedInitialData() {
   const orgCount = await Organization.countDocuments();
   if (orgCount > 0) {
     // Database seeded; check if initial documents need vector synchronization in Qdrant
     try {
-      const { searchVectorIndex } = await import('../services/qdrant.service.js');
+      const { searchVectorIndex } = await import('../services/vectorStore.service.js');
       const docs = await Document.find({ title: { $in: [
         'Company Policy & Code of Conduct 2025.pdf',
         'Employee Handbook & Benefits Guide.pdf',

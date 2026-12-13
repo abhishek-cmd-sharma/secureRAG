@@ -1,7 +1,7 @@
 import { Conversation } from '../models/Conversation.js';
 import { Document } from '../models/Document.js';
 import { generateEmbedding } from '../services/embedding.service.js';
-import { searchVectorIndex, getDocumentChunks } from '../services/qdrant.service.js';
+import { searchVectorIndex, getDocumentChunks } from '../services/vectorStore.service.js';
 import {
   generateAnswerWithGemini,
   rewriteQueryWithContext,

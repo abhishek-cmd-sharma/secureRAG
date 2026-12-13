@@ -7,7 +7,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createApp } from '../src/app.js';
 import { getJwtSecret } from '../src/config/security.js';
 import { seedInitialData } from '../src/utils/seed.js';
-import { initializeQdrant } from '../src/services/qdrant.service.js';
+import { initializeVectorStore } from '../src/services/vectorStore.service.js';
 
 let mongod;
 let app;
@@ -35,7 +35,7 @@ before(async () => {
   mongod = await MongoMemoryServer.create();
   const uri = mongod.getUri();
   await mongoose.connect(uri);
-  await initializeQdrant();
+  await initializeVectorStore();
   await seedInitialData();
   app = createApp();
 

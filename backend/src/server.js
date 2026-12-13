@@ -5,10 +5,11 @@ import { connectDB, closeDB } from './config/db.js';
 import { validateProductionSecurityConfig } from './config/security.js';
 import { createApp } from './app.js';
 import { seedInitialData } from './utils/seed.js';
-import { initializeQdrant } from './services/qdrant.service.js';
+import { initializeVectorStore } from './services/vectorStore.service.js';
 import { reconcileInterruptedTasks, shutdownTaskQueue } from './agent/taskQueue.js';
 
 const PORT = process.env.PORT || 5000;
+const HOST = process.env.HOST || '0.0.0.0';
 
 async function startServer() {
   try {
@@ -21,8 +22,8 @@ async function startServer() {
     // 1b. Reconcile any interrupted in-process tasks from a prior restart
     await reconcileInterruptedTasks();
 
-    // 2. Initialize or connect to Qdrant vector database
-    await initializeQdrant();
+    // 2. Initialize MongoDB Atlas Vector Search collection and index
+    await initializeVectorStore();
 
     // 3. Seed initial data if empty
     await seedInitialData();
@@ -31,9 +32,9 @@ async function startServer() {
     const app = createApp();
 
     // 5. Start HTTP listener
-    const server = app.listen(PORT, () => {
+    const server = app.listen(PORT, HOST, () => {
       console.log('====================================================');
-      console.log(`🛡️  SecureRAG AI Backend running on port ${PORT}`);
+      console.log(`🛡️  SecureRAG AI Backend running on ${HOST}:${PORT}`);
       console.log(`📡 Health Check: http://localhost:${PORT}/api/health`);
       console.log(`🌐 Client Origin: ${process.env.CLIENT_ORIGIN || 'http://localhost:5173'}`);
       console.log('====================================================');

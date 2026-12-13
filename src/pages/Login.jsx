@@ -10,6 +10,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { AstrixLogo } from '../components/ui/AstrixLogo';
+import { ServerUrlConfig } from '../components/ui/ServerUrlConfig';
 
 export function Login() {
   const { login, isLoggedIn } = useApp();
@@ -164,7 +165,9 @@ export function Login() {
           </p>
         </div>
 
-        <p className="mt-6 text-center text-xs text-[#68758F]">
+        <ServerUrlConfig autoExpand={/connect|timeout|offline|network/i.test(error)} />
+
+        <p className="mt-5 text-center text-xs text-[#68758F]">
           Think Beyond. Ask Astrix.
         </p>
       </div>

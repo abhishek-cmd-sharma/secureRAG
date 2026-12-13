@@ -6,7 +6,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createApp } from '../src/app.js';
 import { seedInitialData } from '../src/utils/seed.js';
-import { initializeQdrant, searchVectorIndex, deleteDocumentVectors } from '../src/services/qdrant.service.js';
+import { initializeVectorStore, searchVectorIndex, deleteDocumentVectors } from '../src/services/vectorStore.service.js';
 import { Organization } from '../src/models/Organization.js';
 import { User } from '../src/models/User.js';
 import { Document } from '../src/models/Document.js';
@@ -45,7 +45,7 @@ before(async () => {
   process.env.JWT_SECRET = 'phase10_secure_enterprise_test_secret_key_12345!';
   mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
-  await initializeQdrant();
+  await initializeVectorStore();
   await seedInitialData();
   app = createApp();
 

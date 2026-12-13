@@ -6,7 +6,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createApp } from '../src/app.js';
 import { seedInitialData } from '../src/utils/seed.js';
-import { initializeQdrant, searchVectorIndex } from '../src/services/qdrant.service.js';
+import { initializeVectorStore, searchVectorIndex } from '../src/services/vectorStore.service.js';
 import { generateEmbedding } from '../src/services/embedding.service.js';
 import { preprocessQueryForRetrieval, filterSupportingCitations } from '../src/controllers/chat.controller.js';
 import { Document } from '../src/models/Document.js';
@@ -46,7 +46,7 @@ before(async () => {
   mongod = await MongoMemoryServer.create();
   const uri = mongod.getUri();
   await mongoose.connect(uri);
-  await initializeQdrant();
+  await initializeVectorStore();
   await seedInitialData();
   app = createApp();
 
