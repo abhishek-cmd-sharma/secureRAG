@@ -6,6 +6,13 @@ import { validateUploadedFileSignature } from '../middleware/upload.middleware.j
 import { chunkDocument } from '../services/chunking.service.js';
 import { generateEmbedding } from '../services/embedding.service.js';
 import { upsertChunks, deleteDocumentVectors } from '../services/vectorStore.service.js';
+import {
+  UPLOADS_BUCKET,
+  uploadFileToGridFS,
+  downloadGridFSToTempFile,
+  deleteGridFSFile,
+  safeUnlinkTemp
+} from '../services/gridfs.service.js';
 import { createAuditLog } from '../utils/auditService.js';
 
 export async function getDocuments(req, res, next) {
@@ -248,6 +255,10 @@ export async function uploadDocument(req, res, next) {
     if (existingDoc) {
       console.log(`[Upload] Duplicate upload detected for "${originalFileName}". Purging previous vectors for doc ID ${existingDoc._id}.`);
       await deleteDocumentVectors(String(existingDoc._id));
+      if (existingDoc.gridfsFileId) {
+        await deleteGridFSFile(existingDoc.gridfsFileId, UPLOADS_BUCKET).catch(() => {});
+      }
+      safeUnlinkTemp(existingDoc.storagePath);
       await Document.deleteOne({ _id: existingDoc._id });
     }
 
@@ -282,10 +293,8 @@ export async function uploadDocument(req, res, next) {
       doc.processingError = parseErr.message;
       await doc.save();
 
-      // Clean up invalid/corrupted file from disk
-      if (fs.existsSync(req.file.path)) {
-        try { fs.unlinkSync(req.file.path); } catch {}
-      }
+      // Clean up invalid/corrupted file from temp disk
+      safeUnlinkTemp(req.file.path);
 
       await createAuditLog({
         req,
@@ -356,7 +365,24 @@ export async function uploadDocument(req, res, next) {
 
       console.log(`[Document Ingestion] Successfully processed "${doc.title}" (${extraction.numPages} pages, ${chunks.length} chunks, accessLevel: ${doc.accessLevel})`);
 
+      // Persist raw uploaded file in MongoDB GridFS and remove temporary Multer file
+      const gridfsFileId = await uploadFileToGridFS(req.file.path, {
+        bucketName: UPLOADS_BUCKET,
+        filename: req.file.filename,
+        contentType: req.file.mimetype,
+        metadata: {
+          documentId: String(doc._id),
+          organizationId: String(orgId),
+          ownerId: String(req.user._id),
+          originalFileName
+        }
+      });
+      safeUnlinkTemp(req.file.path);
+
       // 5. Update Document as Indexed with rich universal metadata
+      doc.gridfsFileId = gridfsFileId;
+      doc.storageType = 'gridfs';
+      doc.storagePath = '';
       doc.status = 'indexed';
       doc.extractionStatus = 'completed';
       doc.indexingStatus = 'indexed';
@@ -461,34 +487,49 @@ export async function reindexDocument(req, res, next) {
     doc.status = 'processing';
     await doc.save();
 
-    // Check if original file is available
-    if (doc.storagePath && fs.existsSync(doc.storagePath)) {
-      const extraction = await extractTextFromFile(doc.storagePath, doc.originalFileName);
-      const chunks = chunkDocument(extraction.pages, {
-        documentId: String(doc._id),
-        organizationId: String(userOrgId)
-      });
+    // Check if original file is available locally or in GridFS
+    let tempPath = null;
+    const targetPath = doc.storagePath && fs.existsSync(doc.storagePath)
+      ? doc.storagePath
+      : doc.gridfsFileId
+        ? (tempPath = await downloadGridFSToTempFile(
+            doc.gridfsFileId,
+            UPLOADS_BUCKET,
+            path.extname(doc.originalFileName || doc.title || '')
+          ))
+        : null;
 
-      await deleteDocumentVectors(String(doc._id));
-
-      const vectorChunks = [];
-      for (const chunk of chunks) {
-        const emb = await generateEmbedding(chunk.text);
-        vectorChunks.push({
-          ...chunk,
-          vector: emb.embedding,
+    if (targetPath) {
+      try {
+        const extraction = await extractTextFromFile(targetPath, doc.originalFileName);
+        const chunks = chunkDocument(extraction.pages, {
           documentId: String(doc._id),
-          userId: String(doc.uploadedBy || req.user._id),
-          organizationId: String(userOrgId),
-          accessLevel: doc.accessLevel,
-          allowedRoles: doc.allowedRoles
+          organizationId: String(userOrgId)
         });
-      }
 
-      await upsertChunks(vectorChunks);
-      doc.status = 'indexed';
-      doc.chunksCount = chunks.length;
-      await doc.save();
+        await deleteDocumentVectors(String(doc._id));
+
+        const vectorChunks = [];
+        for (const chunk of chunks) {
+          const emb = await generateEmbedding(chunk.text);
+          vectorChunks.push({
+            ...chunk,
+            vector: emb.embedding,
+            documentId: String(doc._id),
+            userId: String(doc.uploadedBy || req.user._id),
+            organizationId: String(userOrgId),
+            accessLevel: doc.accessLevel,
+            allowedRoles: doc.allowedRoles
+          });
+        }
+
+        await upsertChunks(vectorChunks);
+        doc.status = 'indexed';
+        doc.chunksCount = chunks.length;
+        await doc.save();
+      } finally {
+        await safeUnlinkTemp(tempPath);
+      }
     } else {
       // Re-index metadata simulated chunks
       doc.status = 'indexed';
@@ -744,17 +785,16 @@ export async function deleteDocument(req, res, next) {
       });
     }
 
-    // 1. Delete vectors from Qdrant/MemoryStore
+    // 1. Delete vectors from MongoDB Vector Search
     await deleteDocumentVectors(String(doc._id));
 
-    // 2. Delete local stored PDF file if exists
-    if (doc.storagePath && fs.existsSync(doc.storagePath)) {
-      try {
-        fs.unlinkSync(doc.storagePath);
-      } catch (fileErr) {
-        console.warn(`[File Cleanup] Could not remove ${doc.storagePath}:`, fileErr.message);
-      }
+    // 2. Delete stored file from GridFS (and legacy local disk if present)
+    if (doc.gridfsFileId) {
+      await deleteGridFSFile(doc.gridfsFileId, UPLOADS_BUCKET).catch((gfErr) => {
+        console.warn(`[File Cleanup] Could not remove GridFS file ${doc.gridfsFileId}:`, gfErr.message);
+      });
     }
+    safeUnlinkTemp(doc.storagePath);
 
     // 3. Remove DB record
     await Document.findByIdAndDelete(id);

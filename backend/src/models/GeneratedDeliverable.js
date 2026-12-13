@@ -38,7 +38,16 @@ const generatedDeliverableSchema = new mongoose.Schema(
     },
     storagePath: {
       type: String,
-      required: true
+      default: ''
+    },
+    gridfsFileId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null
+    },
+    storageType: {
+      type: String,
+      enum: ['gridfs', 'local'],
+      default: 'gridfs'
     },
     sizeBytes: {
       type: Number,

@@ -6,12 +6,13 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { GeneratedDeliverable } from '../models/GeneratedDeliverable.js';
+import {
+  DELIVERABLES_BUCKET,
+  uploadBufferToGridFS,
+  gridFSFileExists
+} from './gridfs.service.js';
 
 const DELIVERABLE_DIR = process.env.DELIVERABLE_DIR || path.resolve(process.cwd(), 'storage', 'deliverables');
-
-if (!fs.existsSync(DELIVERABLE_DIR)) {
-  fs.mkdirSync(DELIVERABLE_DIR, { recursive: true });
-}
 
 const MIME_BY_FORMAT = {
   pdf: 'application/pdf',
@@ -234,16 +235,22 @@ export async function createDeliverableFile({
   }
 
   const randomKey = crypto.randomBytes(12).toString('hex');
-  const diskName = `deliv_${Date.now()}_${randomKey}.${fmt}`;
-  const storagePath = path.resolve(DELIVERABLE_DIR, diskName);
-
-  if (!storagePath.startsWith(path.resolve(DELIVERABLE_DIR))) {
-    throw new Error('Security Error: Invalid deliverable storage path.');
-  }
-
-  fs.writeFileSync(storagePath, buffer);
-
+  const storageKey = `deliv_${Date.now()}_${randomKey}.${fmt}`;
   const fileName = sanitizeBaseFileName(title, fmt);
+
+  // Store deliverable directly in MongoDB GridFS (persists across Render Free restarts without local disk)
+  const gridfsFileId = await uploadBufferToGridFS(buffer, {
+    bucketName: DELIVERABLES_BUCKET,
+    filename: storageKey,
+    contentType: MIME_BY_FORMAT[fmt],
+    metadata: {
+      organizationId: String(organizationId),
+      userId: String(userId),
+      format: fmt,
+      fileName
+    }
+  });
+
   const record = await GeneratedDeliverable.create({
     organizationId,
     userId,
@@ -252,7 +259,9 @@ export async function createDeliverableFile({
     format: fmt,
     fileName,
     mimeType: MIME_BY_FORMAT[fmt],
-    storagePath,
+    storagePath: '',
+    gridfsFileId,
+    storageType: 'gridfs',
     sizeBytes: buffer.length
   });
 
@@ -289,12 +298,22 @@ export async function getDeliverableForDownload({ deliverableId, userId, organiz
     throw err;
   }
 
-  const resolved = path.resolve(doc.storagePath);
-  if (!resolved.startsWith(path.resolve(DELIVERABLE_DIR)) || !fs.existsSync(resolved)) {
+  if (doc.gridfsFileId) {
+    const exists = await gridFSFileExists(doc.gridfsFileId, DELIVERABLES_BUCKET);
+    if (!exists) {
+      const err = new Error('Deliverable file is no longer available in storage.');
+      err.statusCode = 404;
+      throw err;
+    }
+    return { ...doc, useGridFs: true };
+  }
+
+  const resolved = path.resolve(doc.storagePath || '');
+  if (!doc.storagePath || !resolved.startsWith(path.resolve(DELIVERABLE_DIR)) || !fs.existsSync(resolved)) {
     const err = new Error('Deliverable file is no longer available on disk.');
     err.statusCode = 404;
     throw err;
   }
 
-  return { ...doc, resolvedPath: resolved };
+  return { ...doc, useGridFs: false, resolvedPath: resolved };
 }

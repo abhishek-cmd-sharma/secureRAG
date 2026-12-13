@@ -21,6 +21,15 @@ const documentSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    gridfsFileId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null
+    },
+    storageType: {
+      type: String,
+      enum: ['gridfs', 'local'],
+      default: 'gridfs'
+    },
     fileType: {
       type: String,
       enum: ['PDF', 'DOCX', 'TXT', 'MD', 'CSV', 'XLSX', 'PPTX', 'PNG', 'JPG', 'JPEG'],

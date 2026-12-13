@@ -6,6 +6,7 @@ import {
   approveAgentTask
 } from '../agent/agent.service.js';
 import { getDeliverableForDownload } from '../services/deliverable.service.js';
+import { DELIVERABLES_BUCKET, openGridFSDownloadStream } from '../services/gridfs.service.js';
 import { getGeminiFunctionDeclarations } from '../agent/toolRegistry.js';
 import {
   listUserMemoriesForManagement,
@@ -304,7 +305,13 @@ export async function downloadDeliverable(req, res, next) {
 
     res.setHeader('Content-Type', doc.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${doc.fileName.replace(/"/g, '')}"`);
-    res.sendFile(doc.resolvedPath);
+    if (doc.useGridFs && doc.gridfsFileId) {
+      const stream = openGridFSDownloadStream(doc.gridfsFileId, DELIVERABLES_BUCKET);
+      stream.on('error', next);
+      stream.pipe(res);
+    } else {
+      res.sendFile(doc.resolvedPath);
+    }
   } catch (err) {
     next(err);
   }

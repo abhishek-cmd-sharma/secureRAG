@@ -1,10 +1,12 @@
 import fs from 'fs';
+import path from 'path';
 import { Document } from '../models/Document.js';
 import { DocumentChunk } from '../models/DocumentChunk.js';
 import { extractUniversalFile } from '../services/universalExtraction.service.js';
 import { chunkDocument } from '../services/chunking.service.js';
 import { generateEmbedding } from '../services/embedding.service.js';
 import { upsertChunks } from '../services/vectorStore.service.js';
+import { UPLOADS_BUCKET, downloadGridFSToTempFile, safeUnlinkTemp } from '../services/gridfs.service.js';
 
 /**
  * Resumable reprocessing utility (Phase 7):
@@ -19,6 +21,7 @@ export async function reprocessMissingDocumentVectors({ force = false } = {}) {
   let failed = 0;
 
   for (const doc of docs) {
+    let tempPath = null;
     try {
       const existingCount = await DocumentChunk.countDocuments({
         organizationId: String(doc.organizationId),
@@ -30,12 +33,23 @@ export async function reprocessMissingDocumentVectors({ force = false } = {}) {
         continue;
       }
 
-      if (!doc.filePath || !fs.existsSync(doc.filePath)) {
+      const hasLocal = doc.storagePath && fs.existsSync(doc.storagePath);
+      const targetPath = hasLocal
+        ? doc.storagePath
+        : doc.gridfsFileId
+          ? (tempPath = await downloadGridFSToTempFile(
+              doc.gridfsFileId,
+              UPLOADS_BUCKET,
+              path.extname(doc.originalFileName || doc.title || '')
+            ))
+          : null;
+
+      if (!targetPath) {
         skipped++;
         continue;
       }
 
-      const extraction = await extractUniversalFile(doc.filePath, doc.fileType, doc.title);
+      const extraction = await extractUniversalFile(targetPath, doc.fileType, doc.title);
       if (!extraction?.text?.trim()) {
         skipped++;
         continue;
@@ -63,6 +77,8 @@ export async function reprocessMissingDocumentVectors({ force = false } = {}) {
     } catch (err) {
       failed++;
       console.warn(`[Reprocess] Failed for "${doc.title}" (${doc._id}): ${err.message}`);
+    } finally {
+      await safeUnlinkTemp(tempPath);
     }
   }
 

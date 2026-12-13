@@ -1,9 +1,10 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import multer from 'multer';
 import crypto from 'crypto';
 
-const UPLOAD_DIR = process.env.UPLOAD_DIR || path.resolve(process.cwd(), 'storage', 'uploads');
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(os.tmpdir(), 'astrix_uploads');
 const MAX_UPLOAD_SIZE_MB = parseInt(process.env.MAX_UPLOAD_SIZE_MB || '20', 10);
 
 if (!fs.existsSync(UPLOAD_DIR)) {

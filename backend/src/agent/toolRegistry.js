@@ -1,4 +1,7 @@
+import fs from 'fs';
+import path from 'path';
 import { Document } from '../models/Document.js';
+import { UPLOADS_BUCKET, downloadGridFSToTempFile, safeUnlinkTemp } from '../services/gridfs.service.js';
 import { generateEmbedding } from '../services/embedding.service.js';
 import { searchVectorIndex, getDocumentChunks } from '../services/vectorStore.service.js';
 import {
@@ -636,9 +639,20 @@ export const TOOL_DEFINITIONS = {
       const access = await verifyDocumentAccess(targetId, ctx);
       if (!access.authorized) return { success: false, error: access.error };
 
-      if (access.doc.storagePath) {
+      let tempPath = null;
+      const localPath = access.doc.storagePath && fs.existsSync(access.doc.storagePath)
+        ? access.doc.storagePath
+        : access.doc.gridfsFileId
+          ? (tempPath = await downloadGridFSToTempFile(
+              access.doc.gridfsFileId,
+              UPLOADS_BUCKET,
+              path.extname(access.doc.originalFileName || access.doc.title || '')
+            ))
+          : null;
+
+      if (localPath) {
         try {
-          const analysis = analyzeTabularFile(access.doc.storagePath, access.doc.originalFileName || access.doc.title, {
+          const analysis = analyzeTabularFile(localPath, access.doc.originalFileName || access.doc.title, {
             sheetName: args.sheetName,
             topN: args.topN || 5
           });
@@ -661,6 +675,8 @@ export const TOOL_DEFINITIONS = {
           };
         } catch (err) {
           return { success: false, error: `Data analysis error: ${err.message}` };
+        } finally {
+          await safeUnlinkTemp(tempPath);
         }
       }
 
